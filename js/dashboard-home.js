@@ -672,17 +672,11 @@ searchForm.addEventListener('submit', (event) => {
   event.preventDefault();
 });
 
-const stipendFilter = document.getElementById('stipend-filter');
-
-let jobCards = [...document.querySelectorAll('.job-card')];
+let jobCards = [];
 
 const emptyState = document.getElementById('filter-empty');
 
-const dashboardJobList = jobCards[0]?.parentElement;
-
-jobCards = [];
-
-dashboardJobList?.replaceChildren();
+const dashboardJobList = document.getElementById('dashboard-job-list');
 
 const dashboardJobSection = document.querySelector(
   '[aria-labelledby="matches-title"]'
@@ -694,8 +688,6 @@ if (dashboardJobSection) {
 
 emptyState.textContent = 'Loading opportunities from your account…';
 emptyState.classList.remove('hidden');
-
-stipendFilter?.closest('label')?.classList.add('hidden');
 
 const dashboardApiStatus = document.createElement('p');
 
@@ -953,27 +945,6 @@ searchInput.addEventListener('input', () => {
   emptyState.classList.toggle('hidden', visibleCount > 0);
 });
 
-document.querySelectorAll('[data-quick-view]').forEach((button) => {
-  button.addEventListener('click', () => {
-    openDialog(
-      'Opportunity details',
-      `${button.dataset.quickView}.`,
-      'Browse opportunities',
-      'opportunities.html'
-    );
-  });
-});
-
-const insightCopy = {};
-
-document.querySelectorAll('[data-why]').forEach((button) => {
-  button.addEventListener('click', () => {
-    openDialog(
-      `${button.dataset.why} match insight`,
-      insightCopy[button.dataset.why] || 'No additional match details are available.'
-    );
-  });
-});
 
 // =====================================================
 // 10. LOAD ACCOUNT DATA

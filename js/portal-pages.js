@@ -276,11 +276,9 @@ if (opportunityForm && !document.getElementById('opportunity-list')) {
   filterRoles();
 }
 
-// Development resources: filter topics and remember completed lessons.
+// Learning page: personalized recommendations and progress from the account.
 const resourceList = document.getElementById('resource-list');
 if (resourceList) {
-  const resources = [...resourceList.querySelectorAll('.learning-resource')];
-  const completed = new Set(readList('skillbridgeCompletedResources'));
   const status = document.getElementById('resource-status');
   const search = document.getElementById('resource-search');
   let activeFilter = 'all';
@@ -300,16 +298,26 @@ if (resourceList) {
   status?.after(apiSection);
   let apiRecommendationCards = [];
   let progressByRecommendation = new Map();
+  let currentRecommendations = [];
+  let recommendationsLoaded = false;
+
+  const updateLearningSummary = () => {
+    const total = currentRecommendations.length;
+    const done = currentRecommendations.filter((item) => progressByRecommendation.get(item.id)?.status === 'completed').length;
+    const percent = total ? Math.round((done / total) * 100) : 0;
+    const totalEl = document.getElementById('recommendation-count');
+    const doneEl = document.getElementById('completed-module-count');
+    const percentEl = document.getElementById('module-progress-percent');
+    const ringEl = document.getElementById('module-progress-ring');
+    if (totalEl) totalEl.textContent = recommendationsLoaded ? `${total} ${total === 1 ? 'resource' : 'resources'}` : '—';
+    if (doneEl) doneEl.textContent = recommendationsLoaded ? `${done} of ${total}` : '—';
+    if (percentEl) percentEl.textContent = `${percent}%`;
+    if (ringEl) ringEl.style.background = `conic-gradient(#731f94 ${percent * 3.6}deg, #f0e9ff 0deg)`;
+  };
 
   const filterResources = () => {
     const query = search?.value.trim().toLowerCase() || '';
     let visibleCount = 0;
-    resources.forEach((resource) => {
-      const matchesCategory = activeFilter === 'all' || resource.dataset.category === activeFilter;
-      const matchesQuery = !query || resource.textContent.toLowerCase().includes(query);
-      resource.hidden = !matchesCategory || !matchesQuery;
-      if (!resource.hidden) visibleCount += 1;
-    });
     apiRecommendationCards.forEach((card) => {
       const matchesCategory = activeFilter === 'all' || card.dataset.category === activeFilter;
       const matchesQuery = !query || card.textContent.toLowerCase().includes(query);
@@ -318,14 +326,6 @@ if (resourceList) {
     });
     if (status && query && visibleCount === 0) status.textContent = 'No learning opportunities match your search.';
     else if (status && query) status.textContent = `${visibleCount} ${visibleCount === 1 ? 'opportunity' : 'opportunities'} found.`;
-    else if (status) status.textContent = completed.size ? `${completed.size} learning ${completed.size === 1 ? 'resource' : 'resources'} marked complete.` : '';
-  };
-  const updateResourceButtons = () => {
-    document.querySelectorAll('.resource-complete').forEach((button) => {
-      const done = completed.has(button.dataset.resource);
-      button.textContent = done ? 'Completed ✓' : 'Mark complete';
-      button.setAttribute('aria-pressed', String(done));
-    });
   };
   document.querySelectorAll('.resource-filter').forEach((button) => {
     button.addEventListener('click', () => {
@@ -342,21 +342,12 @@ if (resourceList) {
   });
   search?.addEventListener('input', filterResources);
   document.getElementById('development-search-form')?.addEventListener('submit', (event) => event.preventDefault());
-  document.querySelectorAll('.resource-complete').forEach((button) => {
-    button.addEventListener('click', () => {
-      if (completed.has(button.dataset.resource)) completed.delete(button.dataset.resource);
-      else completed.add(button.dataset.resource);
-      localStorage.setItem('skillbridgeCompletedResources', JSON.stringify([...completed]));
-      updateResourceButtons();
-      if (status && !search?.value.trim()) status.textContent = `${completed.size} learning ${completed.size === 1 ? 'resource' : 'resources'} marked complete.`;
-    });
-  });
-  updateResourceButtons();
   filterResources();
 
   const renderApiRecommendations = (recommendations) => {
     apiCards.replaceChildren();
     apiRecommendationCards = [];
+    currentRecommendations = recommendations;
     recommendations.forEach((recommendation) => {
       const categoryText = `${recommendation.skill?.category || ''} ${recommendation.skill?.name || ''}`.toLowerCase();
       const category = categoryText.includes('backend') || categoryText.includes('engineering')
@@ -426,12 +417,10 @@ if (resourceList) {
           }
           const record = window.SkillBridgeApi.unwrap(response);
           const nextProgress = record?.id ? record : record?.progress || record;
-          if (!nextProgress?.id) throw new Error('The API did not return a progress record.');
+          if (!nextProgress?.id) throw new Error('the server did not confirm the change');
           progressByRecommendation.set(recommendation.id, nextProgress);
           updateProgressButton();
-          const completedCount = [...progressByRecommendation.values()].filter((item) => item.status === 'completed').length;
-          const count = document.getElementById('completed-module-count');
-          if (count) count.textContent = `${completedCount} of ${progressByRecommendation.size} recommendations`;
+          updateLearningSummary();
           apiStatus.textContent = 'Learning progress saved to your account.';
         } catch (error) {
           apiStatus.textContent = `Progress could not be saved: ${error.message}`;
@@ -460,7 +449,7 @@ if (resourceList) {
     }
     const recommendations = window.SkillBridgeApi.unwrap(recommendationsResult.value);
     if (!Array.isArray(recommendations)) {
-      apiStatus.textContent = 'The API returned an invalid recommendations list.';
+      apiStatus.textContent = 'Recommendations could not be read. Please refresh the page to try again.';
       return;
     }
     if (progressResult.status === 'fulfilled') {
@@ -470,10 +459,10 @@ if (resourceList) {
       apiStatus.textContent = `Recommendations loaded, but progress could not be fetched: ${progressResult.reason.message}`;
     }
     renderApiRecommendations(recommendations);
-    if (progressResult.status === 'fulfilled') apiStatus.textContent = `${recommendations.length} personalized recommendations loaded.`;
-    const completedCount = [...progressByRecommendation.values()].filter((item) => item.status === 'completed').length;
-    const count = document.getElementById('completed-module-count');
-    if (count && progressByRecommendation.size) count.textContent = `${completedCount} of ${progressByRecommendation.size} recommendations`;
+    recommendationsLoaded = true;
+    updateLearningSummary();
+    if (!recommendations.length) apiStatus.textContent = 'No recommendations yet. Upload and analyze your CV to get learning recommendations based on your skill gaps.';
+    else if (progressResult.status === 'fulfilled') apiStatus.textContent = `${recommendations.length} personalized ${recommendations.length === 1 ? 'recommendation' : 'recommendations'} loaded.`;
   };
   loadApiRecommendations();
 }

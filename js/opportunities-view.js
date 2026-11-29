@@ -301,6 +301,57 @@ const resultCount = document.getElementById(
   'opportunity-count'
 );
 
+const matchViewRow = document.getElementById(
+  'match-view-row'
+);
+
+const matchViewLabel = document.getElementById(
+  'match-view-label'
+);
+
+const matchViewToggle = document.getElementById(
+  'match-view-toggle'
+);
+
+// By default only close matches are listed when there are any.
+// The person can switch to every listing.
+let showAllListings = false;
+let closeMatchCount = 0;
+
+const closeViewActive = () =>
+  closeMatchCount > 0 && !showAllListings;
+
+const updateMatchViewControls = () => {
+  if (!matchViewRow || !matchViewLabel || !matchViewToggle) {
+    return;
+  }
+
+  const total = cards.length;
+
+  matchViewRow.classList.toggle('hidden', total === 0);
+
+  if (closeMatchCount === 0) {
+    matchViewLabel.textContent =
+      `No close matches yet. Showing all ${total} listings.`;
+    matchViewToggle.hidden = true;
+    return;
+  }
+
+  matchViewToggle.hidden = false;
+
+  if (showAllListings) {
+    matchViewLabel.textContent =
+      `Showing all ${total} listings`;
+    matchViewToggle.textContent =
+      `Show close matches only (${closeMatchCount})`;
+  } else {
+    matchViewLabel.textContent =
+      `Showing ${closeMatchCount} close ${closeMatchCount === 1 ? 'match' : 'matches'} of ${total} listings`;
+    matchViewToggle.textContent =
+      `Show all ${total} listings`;
+  }
+};
+
 const status = document.getElementById(
   'opportunity-status'
 );
@@ -624,8 +675,9 @@ const updateVisibleCount = () => {
     setDetailVisible(false);
 
     if (cards.length && emptyState) {
-      emptyState.textContent =
-        'No roles match those filters. Try another search or location.';
+      emptyState.textContent = closeViewActive()
+        ? 'No close matches fit those filters. Choose "Show all" to search every listing.'
+        : 'No roles match those filters. Try another search or location.';
     }
   } else if (!selectedCard || selectedCard.hidden) {
     selectCard(visible[0]);
@@ -663,8 +715,12 @@ function filterOpportunityCards() {
         ['hybrid', 'remote'].includes(workMode)
       );
 
+    const matchesView =
+      !closeViewActive() ||
+      card.dataset.relevant === 'true';
+
     card.hidden = !(
-      matchesQuery && matchesLocation
+      matchesQuery && matchesLocation && matchesView
     );
   });
 
@@ -754,6 +810,12 @@ document
       );
     });
   });
+
+matchViewToggle?.addEventListener('click', () => {
+  showAllListings = !showAllListings;
+  updateMatchViewControls();
+  filterOpportunityCards();
+});
 
 // =====================================================
 // 10. INFORMATION DIALOG
@@ -1079,6 +1141,9 @@ const renderApiOpportunities = (opportunities) => {
     card.dataset.fit =
       matchScore === null ? '—' : String(matchScore);
 
+    card.dataset.relevant =
+      match?.isRelevant === true ? 'true' : 'false';
+
     card.dataset.salary = String(salary);
     card.dataset.source = String(
       getField(opportunity, 'sourcePlatform', 'source_platform') || ''
@@ -1167,6 +1232,12 @@ const renderApiOpportunities = (opportunities) => {
     });
   });
 
+  closeMatchCount = cards.filter(
+    (card) => card.dataset.relevant === 'true'
+  ).length;
+
+  updateMatchViewControls();
+
   selectedCard = cards[0] || null;
 
   if (selectedCard) {
@@ -1186,6 +1257,48 @@ const renderApiOpportunities = (opportunities) => {
 // =====================================================
 // 13. LOAD OPPORTUNITIES AND MATCHES
 // =====================================================
+
+// The API returns at most 50 listings per page, so read every page.
+const OPPORTUNITY_PAGE_SIZE = 50;
+const MAX_OPPORTUNITY_PAGES = 6;
+
+const loadAllOpportunityPages = async () => {
+  const all = [];
+  const seen = new Set();
+
+  for (let page = 1; page <= MAX_OPPORTUNITY_PAGES; page += 1) {
+    let result;
+
+    try {
+      result = await window.SkillBridgeApi.get(
+        `/api/v1/opportunities?page=${page}&limit=${OPPORTUNITY_PAGE_SIZE}`
+      );
+    } catch (error) {
+      // The first page is required. Later pages are optional.
+      if (page === 1) throw error;
+      break;
+    }
+
+    const list = extractList(
+      window.SkillBridgeApi.unwrap(result)
+    );
+
+    list.forEach((item) => {
+      const id = String(
+        getField(item, 'id', 'opportunityId', 'opportunity_id') || ''
+      );
+
+      if (id && seen.has(id)) return;
+      if (id) seen.add(id);
+
+      all.push(item);
+    });
+
+    if (list.length < OPPORTUNITY_PAGE_SIZE) break;
+  }
+
+  return all;
+};
 
 const loadApiOpportunities = async () => {
   if (status) {
@@ -1211,9 +1324,7 @@ const loadApiOpportunities = async () => {
       opportunityResult,
       matchResult,
     ] = await Promise.allSettled([
-      window.SkillBridgeApi.get(
-        '/api/v1/opportunities?page=1&limit=50'
-      ),
+      loadAllOpportunityPages(),
 
       window.SkillBridgeApi.get(
         '/api/v1/matching'
@@ -1225,14 +1336,7 @@ const loadApiOpportunities = async () => {
       throw opportunityResult.reason;
     }
 
-    const opportunityResponse =
-      window.SkillBridgeApi.unwrap(
-        opportunityResult.value
-      );
-
-    const opportunities = extractList(
-      opportunityResponse
-    );
+    const opportunities = opportunityResult.value;
 
     // Matching is useful but should not prevent listings
     // from displaying if the matching endpoint fails.
@@ -1306,9 +1410,14 @@ const loadApiOpportunities = async () => {
         status.textContent =
           `${cards.length} opportunities loaded, but match scores could not be fetched.`;
       } else {
-        status.textContent =
-          `${cards.length} opportunities loaded.`;
+        status.textContent = closeMatchCount
+          ? `${cards.length} listings loaded, ${closeMatchCount} close ${closeMatchCount === 1 ? 'match' : 'matches'}.`
+          : `${cards.length} listings loaded.`;
       }
+
+      // The label above the list already shows this; keep the
+      // message for screen readers only.
+      status.classList.add('sr-only');
     }
   } catch (error) {
     console.error(
