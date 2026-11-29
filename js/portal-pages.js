@@ -301,16 +301,20 @@ if (resourceList) {
   let currentRecommendations = [];
   let recommendationsLoaded = false;
 
+  let currentCourses = [];
+
+  // The server returns courses separately. Only other recommendations support progress.
   const updateLearningSummary = () => {
-    const total = currentRecommendations.length;
+    const trackable = currentRecommendations.length;
+    const total = trackable + currentCourses.length;
     const done = currentRecommendations.filter((item) => progressByRecommendation.get(item.id)?.status === 'completed').length;
-    const percent = total ? Math.round((done / total) * 100) : 0;
+    const percent = trackable ? Math.round((done / trackable) * 100) : 0;
     const totalEl = document.getElementById('recommendation-count');
     const doneEl = document.getElementById('completed-module-count');
     const percentEl = document.getElementById('module-progress-percent');
     const ringEl = document.getElementById('module-progress-ring');
     if (totalEl) totalEl.textContent = recommendationsLoaded ? `${total} ${total === 1 ? 'resource' : 'resources'}` : '—';
-    if (doneEl) doneEl.textContent = recommendationsLoaded ? `${done} of ${total}` : '—';
+    if (doneEl) doneEl.textContent = recommendationsLoaded && trackable ? `${done} of ${trackable}` : '—';
     if (percentEl) percentEl.textContent = `${percent}%`;
     if (ringEl) ringEl.style.background = `conic-gradient(#731f94 ${percent * 3.6}deg, #f0e9ff 0deg)`;
   };
@@ -344,17 +348,82 @@ if (resourceList) {
   document.getElementById('development-search-form')?.addEventListener('submit', (event) => event.preventDefault());
   filterResources();
 
+  // Filter buttons are broad topics. Anything else appears only under "All Materials".
+  const learningCategory = (text) => {
+    const value = text.toLowerCase();
+    if (/backend|engineering|software|development/.test(value)) return 'backend';
+    if (/product|growth/.test(value)) return 'product';
+    if (/data|analytics|sql/.test(value)) return 'data';
+    return 'other';
+  };
+
+  const makeElement = (tag, className, text) => {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text) element.textContent = text;
+    return element;
+  };
+
+  const safeLink = (url) => {
+    try {
+      const parsed = new URL(url);
+      return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : '';
+    } catch {
+      return '';
+    }
+  };
+
+  const renderCourses = (courses) => {
+    courses.forEach((course) => {
+      const card = makeElement('article', 'api-recommendation rounded-xl bg-[#F8F4FF] p-4');
+      card.dataset.category = learningCategory(`${course.category || ''} ${course.title || ''}`);
+      card.append(
+        makeElement('p', 'text-[10px] font-bold uppercase tracking-wide text-[#731F94]', ['Course', course.difficulty].filter(Boolean).join(' • ')),
+        makeElement('h3', 'mt-2 text-sm font-bold', course.title || 'Recommended course'),
+      );
+      if (course.providerName) card.append(makeElement('p', 'mt-1 text-[10px] font-semibold text-[#81798B]', course.providerName));
+      card.append(makeElement('p', 'mt-1 text-xs leading-5 text-[#625B6D]', course.description || ''));
+      if (course.recommendationReasons?.length) {
+        card.append(makeElement('p', 'mt-2 text-xs leading-5 text-[#731F94]', `Why suggested: ${course.recommendationReasons.join('. ')}.`));
+      }
+
+      const url = safeLink(course.externalUrl);
+      if (url) {
+        const actions = makeElement('div', 'mt-3 flex flex-wrap items-center gap-2');
+        const link = makeElement('a', 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-[#731F94]', 'Open course');
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        actions.append(link);
+        card.append(actions);
+      }
+
+      if (course.modules?.length) {
+        const outline = makeElement('details', 'mt-3 text-xs leading-5 text-[#625B6D]');
+        outline.append(makeElement('summary', 'cursor-pointer font-semibold text-[#731F94]', 'View course outline'));
+        course.modules.forEach((module) => {
+          outline.append(makeElement('h4', 'mt-3 font-bold text-[#181445]', module.title));
+          (module.lessons || []).forEach((lesson) => {
+            outline.append(
+              makeElement('p', 'mt-2 font-semibold', lesson.title),
+              makeElement('p', '', lesson.content || lesson.description || ''),
+            );
+          });
+        });
+        card.append(outline);
+      }
+
+      apiCards.append(card);
+      apiRecommendationCards.push(card);
+    });
+  };
+
   const renderApiRecommendations = (recommendations) => {
     apiCards.replaceChildren();
     apiRecommendationCards = [];
     currentRecommendations = recommendations;
     recommendations.forEach((recommendation) => {
-      const categoryText = `${recommendation.skill?.category || ''} ${recommendation.skill?.name || ''}`.toLowerCase();
-      const category = categoryText.includes('backend') || categoryText.includes('engineering')
-        ? 'backend'
-        : categoryText.includes('product') || categoryText.includes('growth')
-          ? 'product'
-          : 'data';
+      const category = learningCategory(`${recommendation.skill?.category || ''} ${recommendation.skill?.name || ''}`);
       const card = document.createElement('article');
       card.className = 'api-recommendation rounded-xl bg-[#F8F4FF] p-4';
       card.dataset.category = category;
@@ -423,7 +492,8 @@ if (resourceList) {
           updateLearningSummary();
           apiStatus.textContent = 'Learning progress saved to your account.';
         } catch (error) {
-          apiStatus.textContent = `Progress could not be saved: ${error.message}`;
+          console.error('Saving learning progress failed:', error);
+          apiStatus.textContent = 'We couldn\u2019t save your progress. Please try again.';
         } finally {
           progressButton.disabled = false;
         }
@@ -444,7 +514,8 @@ if (resourceList) {
       window.SkillBridgeApi.get('/api/v1/progress'),
     ]);
     if (recommendationsResult.status === 'rejected') {
-      apiStatus.textContent = `Recommendations could not be loaded: ${recommendationsResult.reason.message}`;
+      console.error('Loading recommendations failed:', recommendationsResult.reason);
+      apiStatus.textContent = 'We couldn\u2019t load your recommendations right now. Please refresh the page in a moment.';
       return;
     }
     const recommendations = window.SkillBridgeApi.unwrap(recommendationsResult.value);
@@ -456,13 +527,21 @@ if (resourceList) {
       const records = window.SkillBridgeApi.unwrap(progressResult.value);
       progressByRecommendation = new Map((Array.isArray(records) ? records : []).map((record) => [record.recommendationId, record]));
     } else {
-      apiStatus.textContent = `Recommendations loaded, but progress could not be fetched: ${progressResult.reason.message}`;
+      console.error('Loading learning progress failed:', progressResult.reason);
+      apiStatus.textContent = 'Your recommendations loaded, but we couldn\u2019t load your progress. Please refresh the page.';
     }
+    const courses = Array.isArray(recommendationsResult.value?.courses) ? recommendationsResult.value.courses : [];
+    currentCourses = courses;
     renderApiRecommendations(recommendations);
+    renderCourses(courses);
+    filterResources();
     recommendationsLoaded = true;
     updateLearningSummary();
-    if (!recommendations.length) apiStatus.textContent = 'No recommendations yet. Upload and analyze your CV to get learning recommendations based on your skill gaps.';
-    else if (progressResult.status === 'fulfilled') apiStatus.textContent = `${recommendations.length} personalized ${recommendations.length === 1 ? 'recommendation' : 'recommendations'} loaded.`;
+    const total = recommendations.length + courses.length;
+    if (!total) apiStatus.textContent = 'No recommendations yet. Upload and analyze your CV to get learning recommendations based on your skill gaps.';
+    else if (progressResult.status === 'fulfilled') {
+      apiStatus.textContent = `${total} ${total === 1 ? 'recommendation' : 'recommendations'} for you.${courses.length ? ' Progress tracking for courses isn\u2019t available yet.' : ''}`;
+    }
   };
   loadApiRecommendations();
 }

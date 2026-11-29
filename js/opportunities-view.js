@@ -64,7 +64,16 @@ const extractList = (value, depth = 0) => {
   return [];
 };
 
+// A listing with no skill lists has nothing to compare, so its stored 0 is not a score.
+const isUnscored = (match) =>
+  Array.isArray(match?.matchedSkills) &&
+  Array.isArray(match?.missingSkills) &&
+  match.matchedSkills.length === 0 &&
+  match.missingSkills.length === 0;
+
 const getMatchScore = (match) => {
+  if (isUnscored(match)) return null;
+
   const score = getField(
     match,
     'matchPercentage',
@@ -587,7 +596,7 @@ const selectCard = (card) => {
   if (detail.fit) {
     detail.fit.textContent =
       card.dataset.fit === '—'
-        ? 'Not calculated'
+        ? '—'
         : `${card.dataset.fit}%`;
   }
 
@@ -1109,8 +1118,9 @@ const renderApiOpportunities = (opportunities) => {
     const matchScore = getMatchScore(match);
 
     // Read the explanation from either response.
-    const matchExplanation =
-      getField(
+    const matchExplanation = isUnscored(match)
+      ? 'This listing doesn\u2019t include enough skill details to calculate a match. Open the listing to check its requirements.'
+      : getField(
         match,
         'explanation',
         'reason',
