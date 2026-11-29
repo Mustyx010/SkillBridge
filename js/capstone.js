@@ -115,7 +115,8 @@ document.getElementById('capstone-submission-form').addEventListener('submit', (
   if (!saveCapstoneState('Project details saved in this browser. No review request was sent.')) return;
 });
 
-document.getElementById('capstone-search-form').addEventListener('submit', (event) => {
+// capstone.html has no search form at the moment, so this listener is optional.
+document.getElementById('capstone-search-form')?.addEventListener('submit', (event) => {
   event.preventDefault();
   const query = document.getElementById('capstone-search').value.trim();
   if (query) window.location.href = `opportunities.html?q=${encodeURIComponent(query)}`;
