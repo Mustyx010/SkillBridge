@@ -538,7 +538,14 @@ if (resourceList) {
     recommendationsLoaded = true;
     updateLearningSummary();
     const total = recommendations.length + courses.length;
-    if (!total) apiStatus.textContent = 'No recommendations yet. Upload and analyze your CV to get learning recommendations based on your skill gaps.';
+    const hasCareerTarget = Boolean(
+      recommendationsResult.value?.targetRole || recommendationsResult.value?.missingSkills?.length,
+    );
+    if (!total) {
+      apiStatus.textContent = hasCareerTarget
+        ? 'We don\u2019t have courses for your target role yet.'
+        : 'No recommendations yet. Upload and analyze your CV to get learning recommendations based on your skill gaps.';
+    }
     else if (progressResult.status === 'fulfilled') {
       apiStatus.textContent = `${total} ${total === 1 ? 'recommendation' : 'recommendations'} for you.${courses.length ? ' Progress tracking for courses isn\u2019t available yet.' : ''}`;
     }
