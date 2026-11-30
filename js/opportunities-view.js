@@ -327,6 +327,9 @@ const matchViewToggle = document.getElementById(
 let showAllListings = false;
 let closeMatchCount = 0;
 
+// The user's career goal, once known. Used to explain an empty close view.
+let goalTitle = '';
+
 const closeViewActive = () =>
   closeMatchCount > 0 && !showAllListings;
 
@@ -340,8 +343,24 @@ const updateMatchViewControls = () => {
   matchViewRow.classList.toggle('hidden', total === 0);
 
   if (closeMatchCount === 0) {
-    matchViewLabel.textContent =
-      `No close matches yet. Showing all ${total} listings.`;
+    // Cards carry data-goal only when the server says whether the title
+    // fits the goal. Without that, keep the plain message.
+    const goalKnown = cards.some((card) => card.dataset.goal);
+    const goalCount = cards.filter(
+      (card) => card.dataset.goal === 'true'
+    ).length;
+
+    if (goalTitle && goalKnown && goalCount === 0) {
+      matchViewLabel.textContent =
+        `No listings with a title like "${goalTitle}" right now. Showing all ${total} listings, ordered by the skills you share. Try the search buttons below.`;
+    } else if (goalTitle && goalCount > 0) {
+      matchViewLabel.textContent =
+        `No close matches yet, but ${goalCount} ${goalCount === 1 ? 'listing fits' : 'listings fit'} "${goalTitle}". Showing all ${total} listings.`;
+    } else {
+      matchViewLabel.textContent =
+        `No close matches yet. Showing all ${total} listings.`;
+    }
+
     matchViewToggle.hidden = true;
     return;
   }
@@ -1154,6 +1173,12 @@ const renderApiOpportunities = (opportunities) => {
     card.dataset.relevant =
       match?.isRelevant === true ? 'true' : 'false';
 
+    // Empty when the server did not say (older backend).
+    card.dataset.goal =
+      typeof match?.isGoalMatch === 'boolean'
+        ? String(match.isGoalMatch)
+        : '';
+
     card.dataset.salary = String(salary);
     card.dataset.source = String(
       getField(opportunity, 'sourcePlatform', 'source_platform') || ''
@@ -1599,6 +1624,9 @@ const showPlatformSearches = async () => {
   const goal = await loadGoalTitle();
 
   if (!goal) return;
+
+  goalTitle = goal;
+  updateMatchViewControls();
 
   label.textContent = `Search for "${goal}" jobs on:`;
 
