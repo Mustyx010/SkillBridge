@@ -1375,7 +1375,14 @@ const loadApiOpportunities = async () => {
       }
     });
 
-    // Sort by match score, highest first.
+    // Order: close matches, other jobs that fit the goal, other jobs open
+    // from Nigeria, then jobs that are not. Highest score first in each.
+    const matchTier = (match) => {
+      if (match?.isRelevant === true) return 0;
+      if (match?.isOpenToNigeria === false) return 3;
+      return match?.isGoalMatch === true ? 1 : 2;
+    };
+
     opportunities.sort((a, b) => {
       const aId = String(
         getField(a, 'id', 'opportunityId', 'opportunity_id') || ''
@@ -1385,13 +1392,15 @@ const loadApiOpportunities = async () => {
         getField(b, 'id', 'opportunityId', 'opportunity_id') || ''
       );
 
-      const aScore = getMatchScore(
-        matchScores.get(aId)
-      );
+      const aMatch = matchScores.get(aId);
+      const bMatch = matchScores.get(bId);
 
-      const bScore = getMatchScore(
-        matchScores.get(bId)
-      );
+      const tierDifference = matchTier(aMatch) - matchTier(bMatch);
+
+      if (tierDifference !== 0) return tierDifference;
+
+      const aScore = getMatchScore(aMatch);
+      const bScore = getMatchScore(bMatch);
 
       return (bScore ?? -1) - (aScore ?? -1);
     });
@@ -1540,3 +1549,77 @@ document
 // =====================================================
 
 loadApiOpportunities();
+
+// =====================================================
+// 16. SEARCH ON OTHER JOB PLATFORMS
+// =====================================================
+
+// Plain links to each platform's own search. No listings are copied.
+const PLATFORM_SEARCHES = [
+  ['Jobberman', (role) => `https://www.jobberman.com/jobs?q=${role}`],
+  ['LinkedIn', (role) => `https://www.linkedin.com/jobs/search/?keywords=${role}&location=Nigeria`],
+  ['Indeed', (role) => `https://ng.indeed.com/jobs?q=${role}`],
+  ['Glassdoor', (role) => `https://www.glassdoor.com/Job/jobs.htm?sc.keyword=${role}&locT=N&locId=177`],
+];
+
+// Use the same goal as job matching: the latest completed analysis,
+// then the target role saved on the profile.
+const loadGoalTitle = async () => {
+  try {
+    const response = await window.SkillBridgeApi.get('/api/v1/skill-gaps');
+
+    const latest = extractList(window.SkillBridgeApi.unwrap(response))
+      .filter((gap) => gap.status === 'completed')
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+      )[0];
+
+    if (latest?.targetJobTitle?.trim()) {
+      return latest.targetJobTitle.trim();
+    }
+  } catch (error) {
+    console.error('Could not load the career goal:', error);
+  }
+
+  const saved = await window.SkillBridgeApi.getSurveyProfile();
+
+  return saved.targetRole;
+};
+
+const showPlatformSearches = async () => {
+  const container = document.getElementById('platform-search');
+  const label = document.getElementById('platform-search-label');
+  const links = document.getElementById('platform-search-links');
+
+  if (!container || !label || !links || !window.SkillBridgeApi.session()) {
+    return;
+  }
+
+  const goal = await loadGoalTitle();
+
+  if (!goal) return;
+
+  label.textContent = `Search for "${goal}" jobs on:`;
+
+  links.replaceChildren(
+    ...PLATFORM_SEARCHES.map(([name, buildUrl]) => {
+      const link = document.createElement('a');
+
+      link.className =
+        'shrink-0 rounded-full bg-[#F5F0FD] px-3 py-1.5 font-semibold text-[#731F94] hover:bg-[#EEE8FF]';
+      link.href = buildUrl(encodeURIComponent(goal));
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = `Search on ${name}`;
+
+      return link;
+    })
+  );
+
+  container.classList.remove('hidden');
+};
+
+showPlatformSearches().catch((error) =>
+  console.error('Could not show platform searches:', error)
+);
