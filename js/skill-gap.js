@@ -563,6 +563,187 @@ const buildIdentifiedSection = (gap, identifiedSkills) => {
   return section;
 };
 
+// Skills to develop, grouped by how much the role needs them, plus skills the
+// CV only partly shows and skills that carry over. The labels are AI
+// suggestions; the backend checked them against the user's own skills, and
+// the quotes against the CV text. Older analyses have no breakdown, so this
+// returns null and the plain list is shown.
+const IMPORTANCE_TITLES = {
+  required: 'Required for this role',
+  preferred: 'Preferred',
+  nice_to_have: 'Nice to have',
+};
+
+const IMPORTANCE_SHORT = {
+  required: 'required',
+  preferred: 'preferred',
+  nice_to_have: 'nice to have',
+};
+
+const skillMapKey = (skill) => String(skill).trim().toLowerCase();
+
+const buildBreakdownSections = (breakdown, skillGaps) => {
+  if (
+    !breakdown ||
+    typeof breakdown !== 'object' ||
+    !Array.isArray(breakdown.importance)
+  ) {
+    return null;
+  }
+
+  const levels = new Map();
+
+  breakdown.importance.forEach((item) => {
+    const name = skillLabel(item?.skill);
+
+    if (name && IMPORTANCE_TITLES[item.level]) {
+      levels.set(skillMapKey(name), item.level);
+    }
+  });
+
+  const partial = (Array.isArray(breakdown.partial) ? breakdown.partial : [])
+    .filter((item) => skillLabel(item?.skill) && typeof item.evidence === 'string' && item.evidence.trim());
+
+  const transferable = (Array.isArray(breakdown.transferable) ? breakdown.transferable : [])
+    .filter((item) => skillLabel(item?.skill) && skillLabel(item?.helpsWith));
+
+  const partialKeys = new Set(partial.map((item) => skillMapKey(item.skill)));
+
+  const missing = (Array.isArray(skillGaps) ? skillGaps : [])
+    .map(skillLabel)
+    .filter(Boolean);
+
+  // Skills to develop, in groups
+  const developSection = document.createElement('section');
+  developSection.className = 'rounded-2xl bg-white p-5 shadow-sm sm:p-6';
+
+  developSection.append(
+    makeElement('h3', 'text-lg font-bold text-[#731F94]', 'Skills to Develop'),
+    makeElement(
+      'p',
+      'mt-1 text-sm text-[#625B6D]',
+      'Skills are grouped by how much the role needs them. A missing preferred or nice-to-have skill is a chance to grow, not a reason to hold back from applying.'
+    ),
+    makeElement(
+      'p',
+      'mt-1 text-xs text-[#81798B]',
+      'The grouping is a suggestion from the AI analysis. You can correct your skills above.'
+    )
+  );
+
+  let groupCount = 0;
+
+  ['required', 'preferred', 'nice_to_have'].forEach((level) => {
+    const skills = missing.filter(
+      (skill) =>
+        !partialKeys.has(skillMapKey(skill)) &&
+        (levels.get(skillMapKey(skill)) || 'required') === level
+    );
+
+    if (!skills.length) return;
+
+    groupCount += 1;
+
+    const pills = document.createElement('div');
+    pills.className = 'mt-4 flex flex-wrap gap-2';
+
+    skills.forEach((skill) => {
+      pills.append(
+        makeElement(
+          'span',
+          level === 'required'
+            ? 'rounded-full bg-[#731F94] px-3 py-2 text-xs font-semibold text-white'
+            : 'rounded-full bg-[#F4EFFF] px-3 py-2 text-xs font-semibold text-[#731F94]',
+          skill
+        )
+      );
+    });
+
+    developSection.append(
+      makeElement(
+        'h4',
+        'mt-4 text-xs font-bold uppercase text-[#731F94]',
+        IMPORTANCE_TITLES[level]
+      ),
+      pills
+    );
+  });
+
+  if (!groupCount && !partial.length) {
+    developSection.append(
+      makeElement('p', 'mt-4 text-sm text-[#625B6D]', 'No skill gaps were returned.')
+    );
+  }
+
+  const sections = [developSection];
+
+  // Partly shown in the CV
+  if (partial.length) {
+    const partialSection = document.createElement('section');
+    partialSection.className = 'rounded-2xl bg-white p-5 shadow-sm sm:p-6';
+
+    const list = document.createElement('ul');
+    list.className = 'mt-3 space-y-2 text-sm text-[#4A4455]';
+
+    partial.forEach((item) => {
+      const level = IMPORTANCE_SHORT[levels.get(skillMapKey(item.skill))] || IMPORTANCE_SHORT.required;
+
+      list.append(
+        makeElement(
+          'li',
+          '',
+          `${skillLabel(item.skill)} (${level}): your CV says \u201C${item.evidence.trim()}\u201D`
+        )
+      );
+    });
+
+    partialSection.append(
+      makeElement('h3', 'text-lg font-bold text-[#731F94]', 'Partly Shown in Your CV'),
+      makeElement(
+        'p',
+        'mt-1 text-sm text-[#625B6D]',
+        'Your CV hints at these skills but does not show them clearly. A project or a result that proves them would strengthen your profile.'
+      ),
+      list
+    );
+
+    sections.push(partialSection);
+  }
+
+  // Skills that carry over
+  if (transferable.length) {
+    const transferSection = document.createElement('section');
+    transferSection.className = 'rounded-2xl bg-white p-5 shadow-sm sm:p-6';
+
+    const list = document.createElement('ul');
+    list.className = 'mt-3 space-y-2 text-sm text-[#4A4455]';
+
+    transferable.forEach((item) => {
+      list.append(
+        makeElement(
+          'li',
+          '',
+          `${skillLabel(item.skill)} helps with ${skillLabel(item.helpsWith)}`
+        )
+      );
+    });
+
+    transferSection.append(
+      makeElement('h3', 'text-lg font-bold text-[#731F94]', 'Skills That Carry Over'),
+      makeElement(
+        'p',
+        'mt-1 text-sm text-[#625B6D]',
+        'Skills you already have that give you a head start on skills you are missing.'
+      ),
+      list
+    );
+
+    sections.push(transferSection);
+  }
+
+  return sections;
+};
+
 const renderAIAnalysis = (gap) => {
   analysisContent.replaceChildren();
 
@@ -736,12 +917,19 @@ const renderAIAnalysis = (gap) => {
 
   missingSection.append(missingList);
 
+  // Grouped view when the analysis has a skill breakdown; otherwise the
+  // plain list above.
+  const breakdownSections = buildBreakdownSections(
+    analysis.skill_breakdown,
+    skillGaps
+  );
+
   // Append all AI analysis sections
   analysisContent.append(
     profileCard,
     careerCard,
     identifiedSection,
-    missingSection,
+    ...(breakdownSections || [missingSection]),
     renderActionPlan(actionPlan)
   );
 
