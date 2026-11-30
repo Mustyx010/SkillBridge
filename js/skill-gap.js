@@ -335,6 +335,234 @@ const renderActionPlan = (actionPlan) => {
 
 
 // Render complete AI analysis
+// Skills found in the CV. The user can check them, remove wrong ones and
+// add ones that were missed. Saving recalculates the skills to develop.
+const SKILL_NAME_MAX = 100;
+const SKILL_LIST_MAX = 100;
+
+const skillLabel = (skill) =>
+  typeof skill === 'string' ? skill : skill?.name || skill?.skill || '';
+
+const buildIdentifiedSection = (gap, identifiedSkills) => {
+  const section = document.createElement('section');
+  section.className = 'rounded-2xl bg-white p-5 shadow-sm sm:p-6';
+
+  const analysis = gap.analysisResult || {};
+
+  const addedByUser = new Set(
+    (Array.isArray(analysis.user_added_skills) ? analysis.user_added_skills : [])
+      .map((skill) => String(skill).trim().toLowerCase())
+  );
+
+  const savedSkills = (Array.isArray(identifiedSkills) ? identifiedSkills : [])
+    .map(skillLabel)
+    .filter(Boolean);
+
+  const canEdit = Boolean(gap.id) && gap.status === 'completed';
+
+  let draft = null;
+
+  const render = () => {
+    section.replaceChildren();
+
+    const editing = draft !== null;
+
+    const heading = makeElement(
+      'h3',
+      'text-lg font-bold text-[#731F94]',
+      'Skills Identified in Your CV'
+    );
+
+    const intro = makeElement(
+      'p',
+      'mt-1 text-sm text-[#625B6D]',
+      editing
+        ? 'Remove any skill you do not have and add any we missed. Your skills to develop update when you save.'
+        : `These are the skills found in your CV. Check that they are right: you can remove any you do not have and add any that were missed.${
+            analysis.skills_reviewed_by_user ? ' You have checked this list.' : ''
+          }`
+    );
+
+    section.append(heading, intro);
+
+    const list = document.createElement('div');
+    list.className = 'mt-4 flex flex-wrap gap-2';
+
+    const shown = editing ? draft : savedSkills;
+
+    if (!shown.length) {
+      list.append(
+        makeElement(
+          'p',
+          'text-sm text-[#625B6D]',
+          editing ? 'No skills in your list yet.' : 'No identified skills were returned.'
+        )
+      );
+    }
+
+    shown.forEach((skill) => {
+      const added = addedByUser.has(skill.trim().toLowerCase());
+
+      const chip = makeElement(
+        'span',
+        'inline-flex items-center gap-2 rounded-full bg-[#F4EFFF] px-3 py-2 text-xs font-semibold text-[#731F94]',
+        added ? `${skill} (added by you)` : skill
+      );
+
+      if (editing) {
+        const remove = makeElement('button', 'font-bold', '×');
+        remove.type = 'button';
+        remove.setAttribute('aria-label', `Remove ${skill}`);
+
+        remove.addEventListener('click', () => {
+          draft = draft.filter((item) => item !== skill);
+          render();
+        });
+
+        chip.append(remove);
+      }
+
+      list.append(chip);
+    });
+
+    section.append(list);
+
+    if (!editing) {
+      if (canEdit) {
+        const edit = makeElement(
+          'button',
+          'mt-4 rounded-lg bg-[#731F94] px-3 py-2.5 text-xs font-semibold text-white hover:bg-[#8F08B8]',
+          'Review and edit skills'
+        );
+
+        edit.type = 'button';
+
+        edit.addEventListener('click', () => {
+          draft = [...savedSkills];
+          render();
+        });
+
+        section.append(edit);
+      }
+
+      return;
+    }
+
+    const message = makeElement('p', 'mt-3 text-xs text-[#625B6D]', '');
+    message.setAttribute('aria-live', 'polite');
+
+    const row = document.createElement('div');
+    row.className = 'mt-4 flex flex-wrap gap-2';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = SKILL_NAME_MAX;
+    input.placeholder = 'Add a skill, for example Excel';
+    input.setAttribute('aria-label', 'Add a skill');
+    input.className = 'rounded-lg bg-[#F8F4FF] px-3 py-2.5 text-xs';
+
+    const add = makeElement(
+      'button',
+      'rounded-lg bg-[#F4EFFF] px-3 py-2.5 text-xs font-semibold text-[#731F94]',
+      'Add skill'
+    );
+    add.type = 'button';
+
+    const addSkill = () => {
+      const name = input.value.trim().replace(/\s+/g, ' ');
+
+      if (!name) return;
+
+      if (draft.some((item) => item.toLowerCase() === name.toLowerCase())) {
+        message.textContent = `${name} is already in your list.`;
+        return;
+      }
+
+      if (draft.length >= SKILL_LIST_MAX) {
+        message.textContent = `You can list up to ${SKILL_LIST_MAX} skills.`;
+        return;
+      }
+
+      draft = [...draft, name];
+      render();
+      section.querySelector('input')?.focus();
+    };
+
+    add.addEventListener('click', addSkill);
+
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        addSkill();
+      }
+    });
+
+    row.append(input, add);
+
+    const actions = document.createElement('div');
+    actions.className = 'mt-4 flex flex-wrap gap-2';
+
+    const save = makeElement(
+      'button',
+      'rounded-lg bg-[#731F94] px-3 py-2.5 text-xs font-semibold text-white hover:bg-[#8F08B8]',
+      'Save changes'
+    );
+    save.type = 'button';
+
+    const cancel = makeElement(
+      'button',
+      'rounded-lg bg-[#F4EFFF] px-3 py-2.5 text-xs font-semibold text-[#731F94]',
+      'Cancel'
+    );
+    cancel.type = 'button';
+
+    cancel.addEventListener('click', () => {
+      draft = null;
+      render();
+    });
+
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      cancel.disabled = true;
+      message.textContent = 'Saving your skills…';
+
+      try {
+        const response = await window.SkillBridgeApi.put(
+          `/api/v1/skill-gaps/${gap.id}/skills`,
+          { currentSkills: draft }
+        );
+
+        const updated = window.SkillBridgeApi.unwrap(response);
+
+        // Job matches use these skills, so refresh them in the background.
+        window.SkillBridgeApi
+          .post('/api/v1/matching/generate')
+          .catch((error) =>
+            console.error('Could not refresh job matches:', error)
+          );
+
+        renderSkillGap(updated);
+
+        gapStatus.textContent =
+          'Your skills were saved and your skills to develop are updated. Your roadmap was made from your earlier results and has not changed.';
+      } catch (error) {
+        console.error('Could not save skills:', error);
+        message.textContent =
+          'Your skills could not be saved. Please try again.';
+        save.disabled = false;
+        cancel.disabled = false;
+      }
+    });
+
+    actions.append(save, cancel);
+    section.append(row, message, actions);
+  };
+
+  render();
+
+  return section;
+};
+
 const renderAIAnalysis = (gap) => {
   analysisContent.replaceChildren();
 
@@ -456,54 +684,8 @@ const renderAIAnalysis = (gap) => {
 
   careerCard.append(careerTop);
 
-  // Skills identified by AI
-  const identifiedSection = document.createElement('section');
-  identifiedSection.className = 'rounded-2xl bg-white p-5 shadow-sm sm:p-6';
-
-  identifiedSection.append(
-    makeElement(
-      'h3',
-      'text-lg font-bold text-[#731F94]',
-      'Skills Identified in Your CV'
-    ),
-    makeElement(
-      'p',
-      'mt-1 text-sm text-[#625B6D]',
-      'These are the skills identified from your CV by the AI analysis.'
-    )
-  );
-
-  const identifiedList = document.createElement('div');
-  identifiedList.className = 'mt-4 flex flex-wrap gap-2';
-
-  if (Array.isArray(identifiedSkills) && identifiedSkills.length) {
-    identifiedSkills.forEach((skill) => {
-      const skillName =
-        typeof skill === 'string'
-          ? skill
-          : skill?.name || skill?.skill || '';
-
-      if (!skillName) return;
-
-      identifiedList.append(
-        makeElement(
-          'span',
-          'rounded-full bg-[#F4EFFF] px-3 py-2 text-xs font-semibold text-[#731F94]',
-          skillName
-        )
-      );
-    });
-  } else {
-    identifiedList.append(
-      makeElement(
-        'p',
-        'text-sm text-[#625B6D]',
-        'No identified skills were returned.'
-      )
-    );
-  }
-
-  identifiedSection.append(identifiedList);
+  // Skills found in the CV, with a review and edit step
+  const identifiedSection = buildIdentifiedSection(gap, identifiedSkills);
 
   // Skills to develop
   const missingSection = document.createElement('section');
