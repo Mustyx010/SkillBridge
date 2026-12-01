@@ -544,7 +544,7 @@ const buildIdentifiedSection = (gap, identifiedSkills) => {
         renderSkillGap(updated);
 
         gapStatus.textContent =
-          'Your skills were saved and your skills to develop are updated. Your roadmap was made from your earlier results and has not changed.';
+          'Your skills were saved and your skills to develop are updated.';
       } catch (error) {
         console.error('Could not save skills:', error);
         message.textContent =
@@ -1025,6 +1025,36 @@ const addSkillToRoadmap = async (skill, button) => {
   }
 };
 
+// Offer to update the roadmap when the skills changed after it was made.
+// Only shown when a roadmap exists for this analysis.
+let roadmapPromptToken = 0;
+
+const refreshRoadmapPrompt = async (gap) => {
+  const token = ++roadmapPromptToken;
+
+  gapPanel.querySelector('[aria-label="Roadmap update"]')?.remove();
+
+  if (!gap?.analysisResult?.roadmap_outdated) return;
+
+  try {
+    const response = await window.SkillBridgeApi.get('/api/v1/roadmaps');
+    const data = window.SkillBridgeApi.unwrap(response);
+    const roadmaps = Array.isArray(data) ? data : data?.items || [];
+    const roadmap = roadmaps.find((item) => item.skillGapId === gap.id);
+
+    // A newer render replaced this one while the request was running.
+    if (token !== roadmapPromptToken || !roadmap?.id) return;
+
+    const prompt = window.SkillBridgeApi.createRoadmapUpdatePrompt({
+      roadmapId: roadmap.id,
+    });
+
+    gapStatus.after(prompt);
+  } catch (error) {
+    console.error('Could not check the roadmap:', error);
+  }
+};
+
 // Render skill-gap data
 const renderSkillGap = (gap) => {
   if (!gap || !gap.id) {
@@ -1047,6 +1077,8 @@ const renderSkillGap = (gap) => {
         ? ` • Updated ${new Date(gap.updatedAt).toLocaleDateString()}`
         : ''
     }`;
+
+  refreshRoadmapPrompt(gap);
 
   gapDetails.replaceChildren(
     renderGapList('Current skills', gap.currentSkills),

@@ -448,6 +448,19 @@ const loadApiRoadmap = async () => {
 
     roadmapApiPanel.append(summary);
 
+    // The skills changed after this roadmap was made. Let the user decide.
+    if (latestGap?.analysisResult?.roadmap_outdated) {
+      roadmapApiPanel.append(
+        window.SkillBridgeApi.createRoadmapUpdatePrompt({
+          roadmapId: roadmap.id,
+          onUpdated: () => {
+            roadmapNotice("Roadmap updated.");
+            loadApiRoadmap();
+          },
+        })
+      );
+    }
+
     // -------------------------------------------------
 // Calculate and display overall roadmap progress
 // -------------------------------------------------

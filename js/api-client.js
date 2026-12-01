@@ -577,6 +577,68 @@
     addSignOutButton();
   }
 
+
+  // The "update your roadmap" prompt, shown after the user edits their skills.
+  // The user decides: nothing is regenerated until they press the button.
+  const createRoadmapUpdatePrompt = ({ roadmapId, onUpdated }) => {
+    const box = document.createElement('section');
+    box.className =
+      'mt-4 rounded-xl border border-[#E4D3F2] bg-[#F4EFFF] p-4';
+    box.setAttribute('aria-label', 'Roadmap update');
+
+    const title = document.createElement('h3');
+    title.className = 'text-sm font-bold text-[#181445]';
+    title.textContent = 'You changed your skills. Update your roadmap?';
+
+    const copy = document.createElement('p');
+    copy.className = 'mt-1 text-xs leading-5 text-[#625B6D]';
+    copy.textContent =
+      'Tasks you started or finished stay as they are. Tasks still to do are replaced with a plan for your new skills.';
+
+    const message = document.createElement('p');
+    message.className = 'mt-2 text-xs text-[#625B6D]';
+    message.setAttribute('role', 'status');
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className =
+      'mt-3 rounded-lg bg-[#731F94] px-3 py-2.5 text-xs font-semibold text-white hover:bg-[#8F08B8]';
+    button.textContent = 'Update roadmap';
+
+    button.addEventListener('click', async () => {
+      const stopLoading = setLoading(button, 'Updating roadmap…');
+      message.classList.remove('text-red-700');
+      message.textContent = '';
+
+      try {
+        const response = await request(
+          `/api/v1/roadmaps/${encodeURIComponent(roadmapId)}/regenerate`,
+          { method: 'POST' }
+        );
+
+        stopLoading();
+        button.remove();
+        title.textContent = 'Your roadmap is up to date.';
+        copy.textContent =
+          'Your started and finished tasks were kept, and the rest now match your new skills.';
+
+        if (typeof onUpdated === 'function') {
+          onUpdated(response?.data ?? response);
+        }
+      } catch (error) {
+        stopLoading();
+        message.classList.add('text-red-700');
+        message.textContent =
+          error.status === 503 || error.status === 502
+            ? 'The AI service is busy right now. Your roadmap was not changed. Please try again in a few minutes.'
+            : 'Your roadmap could not be updated and was not changed. Please try again.';
+      }
+    });
+
+    box.append(title, copy, button, message);
+    return box;
+  };
+
   window.SkillBridgeApi = {
     baseUrl,
     request,
@@ -601,6 +663,7 @@
     clearSession,
     setLoading,
     showStatus,
+    createRoadmapUpdatePrompt,
     refreshAnalysisArtifacts,
     setAnalysisContext,
     getSurveyProfile,
