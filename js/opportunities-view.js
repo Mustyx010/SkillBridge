@@ -1645,11 +1645,58 @@ loadApiOpportunities();
 // =====================================================
 
 // Plain links to each platform's own search. No listings are copied.
+// With no location on the profile the links search Nigeria, as before.
+// With a location, every search uses it. Country is guessed from the
+// place text (country or well-known city names) only to choose the right
+// Indeed site and to leave out Jobberman where it has no site.
+const COUNTRY_HINTS = [
+  ['NG', ['nigeria', 'lagos', 'abuja', 'port harcourt', 'ibadan', 'kano', 'enugu', 'kaduna', 'benin city', 'warri', 'abeokuta', 'owerri', 'uyo', 'ilorin', 'akure', 'asaba', 'onitsha', 'maiduguri', 'ikeja', 'lekki']],
+  ['CM', ['cameroon', 'cameroun', 'douala', 'yaounde', 'buea', 'bamenda', 'limbe', 'bafoussam', 'garoua', 'kumba', 'kribi']],
+  ['GH', ['ghana', 'accra', 'kumasi', 'takoradi', 'tamale']],
+  ['KE', ['kenya', 'nairobi', 'mombasa', 'kisumu', 'nakuru']],
+  ['ZA', ['south africa', 'johannesburg', 'cape town', 'pretoria', 'durban']],
+  ['OTHER', ['united kingdom', 'england', 'london', 'united states', 'usa', 'canada', 'germany', 'france', 'ireland', 'rwanda', 'uganda', 'tanzania', 'senegal', 'egypt']],
+];
+
+const detectCountry = (place) => {
+  const text = ` ${String(place || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, ' ')
+    .replace(/\s+/g, ' ')} `;
+
+  for (const [code, names] of COUNTRY_HINTS) {
+    if (names.some((name) => text.includes(` ${name} `))) return code;
+  }
+
+  return '';
+};
+
+const INDEED_SITES = {
+  NG: 'ng.indeed.com',
+  GH: 'gh.indeed.com',
+  KE: 'ke.indeed.com',
+  ZA: 'za.indeed.com',
+};
+
 const PLATFORM_SEARCHES = [
-  ['Jobberman', (role) => `https://www.jobberman.com/jobs?q=${role}`],
-  ['LinkedIn', (role) => `https://www.linkedin.com/jobs/search/?keywords=${role}&location=Nigeria`],
-  ['Indeed', (role) => `https://ng.indeed.com/jobs?q=${role}`],
-  ['Glassdoor', (role) => `https://www.glassdoor.com/Job/jobs.htm?sc.keyword=${role}&locT=N&locId=177`],
+  ['Jobberman', (role, place, country) => {
+    if (country === 'GH') return `https://www.jobberman.com.gh/jobs?q=${role}`;
+    // No Jobberman site for other countries, so no button.
+    if (country && country !== 'NG') return '';
+    return `https://www.jobberman.com/jobs?q=${role}`;
+  }],
+  ['LinkedIn', (role, place) =>
+    `https://www.linkedin.com/jobs/search/?keywords=${role}&location=${place || 'Nigeria'}`],
+  ['Indeed', (role, place, country) => {
+    if (!place) return `https://ng.indeed.com/jobs?q=${role}`;
+    const site = INDEED_SITES[country] || 'www.indeed.com';
+    return `https://${site}/jobs?q=${role}&l=${place}`;
+  }],
+  ['Glassdoor', (role, place) => (place
+    ? `https://www.glassdoor.com/Job/jobs.htm?sc.keyword=${role}&locKeyword=${place}`
+    : `https://www.glassdoor.com/Job/jobs.htm?sc.keyword=${role}&locT=N&locId=177`)],
 ];
 
 // Use the same goal as job matching: the latest completed analysis,
@@ -1693,15 +1740,31 @@ const showPlatformSearches = async () => {
   goalTitle = goal;
   updateMatchViewControls();
 
-  label.textContent = `Search for "${goal}" jobs on:`;
+  // The location saved on the profile (survey answer as a fallback).
+  let place = '';
+
+  try {
+    place = (await window.SkillBridgeApi.getSurveyProfile()).location || '';
+  } catch (error) {
+    console.error('Could not load the profile location:', error);
+  }
+
+  const country = detectCountry(place);
+
+  label.textContent = place
+    ? `Search for "${goal}" jobs in ${place} on:`
+    : `Search for "${goal}" jobs on:`;
 
   links.replaceChildren(
-    ...PLATFORM_SEARCHES.map(([name, buildUrl]) => {
+    ...PLATFORM_SEARCHES.map(([name, buildUrl]) => [
+      name,
+      buildUrl(encodeURIComponent(goal), encodeURIComponent(place), country),
+    ]).filter(([, href]) => href).map(([name, href]) => {
       const link = document.createElement('a');
 
       link.className =
         'shrink-0 rounded-full bg-[#F5F0FD] px-3 py-1.5 font-semibold text-[#731F94] hover:bg-[#EEE8FF]';
-      link.href = buildUrl(encodeURIComponent(goal));
+      link.href = href;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       link.textContent = `Search on ${name}`;

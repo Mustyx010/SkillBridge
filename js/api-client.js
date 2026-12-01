@@ -477,10 +477,40 @@
         text(selectedCareer) ||
         text(local.targetJobTitle),
       industryFocus: text(remote.industryFocus) || text(local.industryFocus),
+      // Where the person lives or wants to work (profile first, survey copy second).
+      location: text(remote.location) || text(local.location),
       careerStage: CAREER_STAGES.includes(remote.careerStage) ? remote.careerStage : localStage,
       primaryGoal: pickGoal(remote.primaryGoal) || pickGoal(local.primaryGoal),
       accountLoaded,
     };
+  };
+
+  // Currencies offered for the salary range. Amounts are monthly gross.
+  // NGN is the default, so existing users see no change. Slider limits
+  // are plain choices for the survey, not market statistics.
+  const CURRENCIES = {
+    NGN: { symbol: '₦', label: 'NGN – Nigerian naira', min: 125000, max: 425000, step: 5000, gap: 10000, low: 200000, high: 350000 },
+    GHS: { symbol: 'GH₵', label: 'GHS – Ghanaian cedi', min: 1000, max: 15000, step: 100, gap: 500, low: 3000, high: 6000 },
+    KES: { symbol: 'KSh ', label: 'KES – Kenyan shilling', min: 20000, max: 300000, step: 2500, gap: 10000, low: 60000, high: 120000 },
+    ZAR: { symbol: 'R', label: 'ZAR – South African rand', min: 5000, max: 60000, step: 500, gap: 2000, low: 15000, high: 30000 },
+    XAF: { symbol: 'FCFA ', label: 'XAF – Central African CFA franc', min: 100000, max: 1500000, step: 10000, gap: 50000, low: 250000, high: 500000 },
+    XOF: { symbol: 'CFA ', label: 'XOF – West African CFA franc', min: 100000, max: 1500000, step: 10000, gap: 50000, low: 250000, high: 500000 },
+    USD: { symbol: '$', label: 'USD – US dollar', min: 300, max: 6000, step: 50, gap: 100, low: 1000, high: 2500 },
+    GBP: { symbol: '£', label: 'GBP – British pound', min: 500, max: 5000, step: 50, gap: 100, low: 1500, high: 3000 },
+    EUR: { symbol: '€', label: 'EUR – Euro', min: 500, max: 6000, step: 50, gap: 100, low: 1500, high: 3000 },
+  };
+
+  // Unknown or missing codes fall back to NGN.
+  const currencyOf = (code) => (Object.prototype.hasOwnProperty.call(CURRENCIES, code) ? code : 'NGN');
+
+  const formatMoney = (amount, code, { compact = false } = {}) => {
+    const currency = CURRENCIES[currencyOf(code)];
+    const value = Number(amount);
+    if (!Number.isFinite(value)) return '';
+    const text = compact && value >= 10000
+      ? `${Math.round(value / 1000)}k`
+      : value.toLocaleString('en-US');
+    return `${currency.symbol}${text}`;
   };
 
   const setAnalysisContext = ({
@@ -574,6 +604,9 @@
     refreshAnalysisArtifacts,
     setAnalysisContext,
     getSurveyProfile,
+    currencies: CURRENCIES,
+    currencyOf,
+    formatMoney,
 
     unwrap: (response) => response?.data ?? response,
   };

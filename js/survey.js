@@ -11,10 +11,63 @@ const payMax = document.getElementById("pay-max");
 const payFill = document.getElementById("pay-fill");
 const payRange = document.getElementById("pay-range");
 
-const GAP = 10000;
+const payCurrency = document.getElementById("pay-currency");
+const payFloor = document.getElementById("pay-floor");
+const payMid = document.getElementById("pay-mid");
+const payCeiling = document.getElementById("pay-ceiling");
 
-const naira = (n) =>
-  "₦" + Number(n).toLocaleString("en-US");
+// Currency settings (symbol, slider limits, step) are shared with the
+// other pages through api-client.js. NGN is the default.
+const currencies = window.SkillBridgeApi?.currencies || {
+  NGN: { symbol: "₦", min: 125000, max: 425000, step: 5000, gap: 10000, low: 200000, high: 350000 },
+};
+
+let GAP = 10000;
+
+const currentCurrency = () =>
+  Object.prototype.hasOwnProperty.call(currencies, payCurrency?.value)
+    ? payCurrency.value
+    : "NGN";
+
+const money = (n) =>
+  window.SkillBridgeApi?.formatMoney
+    ? window.SkillBridgeApi.formatMoney(n, currentCurrency())
+    : "₦" + Number(n).toLocaleString("en-US");
+
+const moneyShort = (n) =>
+  window.SkillBridgeApi?.formatMoney
+    ? window.SkillBridgeApi.formatMoney(n, currentCurrency(), { compact: true })
+    : "₦" + Math.round(Number(n) / 1000) + "k";
+
+// Apply a currency's slider limits. With reset, the sliders also move to
+// that currency's default range (used when the person picks a currency).
+function applyCurrency(reset) {
+  if (!payMin || !payMax) return;
+
+  const config = currencies[currentCurrency()];
+
+  GAP = config.gap;
+
+  [payMin, payMax].forEach((input) => {
+    input.min = String(config.min);
+    input.max = String(config.max);
+    input.step = String(config.step);
+  });
+
+  if (reset) {
+    payMin.value = String(config.low);
+    payMax.value = String(config.high);
+  }
+
+  if (payFloor) payFloor.textContent = moneyShort(config.min);
+  if (payCeiling) payCeiling.textContent = moneyShort(config.max);
+  if (payMid) {
+    payMid.textContent =
+      `${moneyShort(Math.round((config.min + config.max) / 2))} Midpoint`;
+  }
+
+  updateRange();
+}
 
 function updateRange(changed) {
   if (!payMin || !payMax || !payFill || !payRange) return;
@@ -45,12 +98,14 @@ function updateRange(changed) {
     `calc((100% - 18px) * ${(high - low) / span})`;
 
   payRange.textContent =
-    `${naira(low)} – ${naira(high)}`;
+    `${money(low)} – ${money(high)}`;
 }
 
 [payMin, payMax].forEach((input) => {
   input?.addEventListener("input", () => updateRange(input));
 });
+
+payCurrency?.addEventListener("change", () => applyCurrency(true));
 
 // =====================================================
 // 2. INSTITUTION SUGGESTIONS
@@ -133,6 +188,13 @@ function restore() {
   }
 
   if (!saved || !saved.data) return;
+
+  // Set the currency and its slider limits first, so the saved salary
+  // values are not cut down to the default currency's limits.
+  if (payCurrency && Object.prototype.hasOwnProperty.call(currencies, saved.data.payCurrency)) {
+    payCurrency.value = saved.data.payCurrency;
+    applyCurrency(false);
+  }
 
   Object.entries(saved.data).forEach(([name, value]) => {
     const fields = form.querySelectorAll(
@@ -269,6 +331,8 @@ form.addEventListener("submit", async (e) => {
   // Convert salary values into numbers
   // -----------------------------------------------
 
+  const isNaira = currentCurrency() === "NGN";
+
   const minimumSalary = toNullableInteger(data.payMin);
   const maximumSalary = toNullableInteger(data.payMax);
 
@@ -314,10 +378,12 @@ form.addEventListener("submit", async (e) => {
 
     primaryGoal: data.primaryGoal,
 
-    // Salary preferences
-    payMin: minimumSalary,
+    // Salary preferences. The account has no currency field, so the
+    // amounts are saved there only when they are in naira; other
+    // currencies stay in this browser (with the chosen currency).
+    payMin: isNaira ? minimumSalary : null,
 
-    payMax: maximumSalary,
+    payMax: isNaira ? maximumSalary : null,
 
     // Preferred work arrangement
     workMode: data.workMode || null,
@@ -369,5 +435,7 @@ form.addEventListener("submit", async (e) => {
 // =====================================================
 // 7. RESTORE PREVIOUS ANSWERS
 // =====================================================
+
+applyCurrency(false);
 
 restore();

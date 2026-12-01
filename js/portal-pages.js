@@ -34,7 +34,11 @@ if (dashboard && document.getElementById('welcome-name')) {
   document.getElementById('dashboard-user-track').textContent = trackName.replace(/Junior |Associate /, '');
   const salaryMin = Number(surveyData.payMin) || 250000;
   const salaryMax = Number(surveyData.payMax) || 350000;
-  document.getElementById('target-salary').textContent = `₦${Math.round(salaryMin / 1000)}k–₦${Math.round(salaryMax / 1000)}k/mo target range`;
+  const payApi = window.SkillBridgeApi;
+  const payCode = payApi?.currencyOf ? payApi.currencyOf(surveyData.payCurrency) : 'NGN';
+  document.getElementById('target-salary').textContent = payCode === 'NGN' || !payApi?.formatMoney
+    ? `₦${Math.round(salaryMin / 1000)}k–₦${Math.round(salaryMax / 1000)}k/mo target range`
+    : `${payApi.formatMoney(salaryMin, payCode, { compact: true })}–${payApi.formatMoney(salaryMax, payCode, { compact: true })}/mo target range`;
   const verifiedInstitution = surveyData.institution || '';
   if (verifiedInstitution) {
     const verificationBadge = document.getElementById('verification-badge');

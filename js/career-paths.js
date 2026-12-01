@@ -410,7 +410,14 @@ const analysisResult = {
   ...(analysis?.analysisResult || {}),
 };
     const skills = extractSkills(analysisResult, skillGap);
-    const recommendations = extractRoleSuggestions(analysisResult);
+    // Best fit first, whatever order the AI reply came in.
+    const recommendations = extractRoleSuggestions(analysisResult)
+      .map((item, index) => ({ item, index }))
+      .sort((a, b) => (
+        (b.item.match?.matchPercentage ?? -1) - (a.item.match?.matchPercentage ?? -1)
+        || a.index - b.index
+      ))
+      .map(({ item }) => item);
 
     const matchByOpportunityId = new Map(matches.map((match) => [
       match.opportunityId || match.opportunity?.id,

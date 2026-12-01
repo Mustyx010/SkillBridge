@@ -40,7 +40,12 @@
   let role = localStorage.getItem('skillbridgeSelectedCareer') || survey.careerGoal || 'Not selected yet';
   const availabilityMap = { immediate: ['Immediate Placement', 'NYSC status can be added in your survey profile.'], serving: ['Currently Serving', 'Availability details can be updated in your survey profile.'], 'final-year': ['Final Year Student', 'Available after exams'] };
   const [availability, availabilityDetail] = availabilityMap[survey.availability] || ['Not set', 'Complete your survey to set your availability.'];
-  const fmt = (value) => `₦${Number(value).toLocaleString('en-NG')}`;
+  // Salary currency chosen on the survey (kept in this browser). Naira when none.
+  const api = window.SkillBridgeApi;
+  const payCode = api?.currencyOf ? api.currencyOf(survey.payCurrency) : 'NGN';
+  const payConfig = api?.currencies?.[payCode];
+  const fmt = (value) => (api?.formatMoney ? api.formatMoney(value, payCode) : `₦${Number(value).toLocaleString('en-NG')}`);
+  const fmtShort = (value) => (api?.formatMoney ? api.formatMoney(value, payCode, { compact: true }) : `₦${Math.round(Number(value) / 1000)}k`);
   const setText = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
   const setField = (id, value) => { const el = document.getElementById(id); if (el) el.value = value || ''; };
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('');
@@ -65,12 +70,15 @@
   const low = Number(survey.payMin);
   const high = Number(survey.payMax);
   setText('salary-range', low && high ? `${fmt(low)}–${fmt(high)}` : 'Not specified');
-  setText('salary-bracket', low && high ? `Your Bracket (${fmt(low / 1000)}k–${fmt(high / 1000)}k)` : 'Salary preference not specified');
+  setText('salary-bracket', low && high ? `Your Bracket (${fmtShort(low)}–${fmtShort(high)})` : 'Salary preference not specified');
   const fill = $('#salary-fill');
   if (fill) {
     if (low && high) {
-      const start = Math.max(0, Math.min(100, ((low - 150000) / 350000) * 100));
-      const width = Math.max(3, Math.min(100 - start, ((high - low) / 350000) * 100));
+      // Naira keeps the original scale; other currencies use their survey limits.
+      const base = payCode === 'NGN' || !payConfig ? 150000 : payConfig.min;
+      const span = payCode === 'NGN' || !payConfig ? 350000 : payConfig.max - payConfig.min;
+      const start = Math.max(0, Math.min(100, ((low - base) / span) * 100));
+      const width = Math.max(3, Math.min(100 - start, ((high - low) / span) * 100));
       fill.style.marginLeft = `${start}%`;
       fill.style.width = `${width}%`;
     } else {
@@ -226,7 +234,15 @@
 
   $('#edit-criteria-button')?.addEventListener('click', () => {
     setField('criteria-role', role === 'Not selected yet' ? '' : role); setField('criteria-availability', availability);
-    setField('criteria-min-salary', low); setField('criteria-max-salary', high); open('edit-criteria-dialog');
+    setField('criteria-min-salary', low); setField('criteria-max-salary', high);
+    if (payCode !== 'NGN' && payConfig) {
+      // The page's naira limits would block other currencies.
+      ['criteria-min-salary', 'criteria-max-salary'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) { el.min = String(payConfig.min); el.max = String(payConfig.max); el.step = String(payConfig.step); }
+      });
+    }
+    open('edit-criteria-dialog');
   });
   document.querySelectorAll('[data-close-criteria]').forEach((button) => button.addEventListener('click', () => close('edit-criteria-dialog')));
   $('#edit-criteria-form')?.addEventListener('submit', async (event) => {
