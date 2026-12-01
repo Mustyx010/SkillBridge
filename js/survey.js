@@ -306,12 +306,8 @@ form.addEventListener("submit", async (e) => {
 
     education: education || null,
 
-    // Preserve the existing careerGoal field.
-    careerGoal: data.targetJobTitle?.trim() || null,
-
-    // Career information
-    targetJobTitle: data.targetJobTitle?.trim() || null,
-
+    // The career path is chosen by the user after the CV review, so the
+    // survey no longer asks for a target role or changes the saved one.
     industryFocus: data.industryFocus.trim(),
 
     careerStage,

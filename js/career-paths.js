@@ -156,7 +156,7 @@ const addCareerCard = (candidate, index) => {
   const badges = document.createElement('div');
   badges.className = 'flex flex-wrap gap-1.5';
   badges.append(makeText('span', 'rounded-full bg-[#F2E8FA] px-2.5 py-1 text-[10px] font-semibold text-[#8527A1]',
-    isJob ? 'Job listing' : candidate.isOwn ? 'Your own target role' : 'AI career suggestion'));
+    isJob ? 'Job listing' : 'AI career suggestion'));
   description.append(badges, makeText('h2', 'mt-4 text-xl font-bold', candidate.title));
 
   const opportunity = candidate.opportunity;
@@ -199,9 +199,6 @@ const addCareerCard = (candidate, index) => {
     if (Array.isArray(growSkills) && growSkills.length) {
       description.append(makeText('p', 'mt-1 text-xs leading-5 text-[#625B6D]', `To strengthen: ${growSkills.slice(0, 6).join(', ')}`));
     }
-    if (candidate.isOwn) {
-      description.append(makeText('p', 'mt-3 text-sm leading-5 text-[#625B6D]', 'This is the role you entered in your profile. Choose it if you want to work towards it.'));
-    }
   }
 
   const actionPanel = document.createElement('div');
@@ -233,7 +230,7 @@ const addCareerCard = (candidate, index) => {
   } else if (candidate.overlap?.length) {
     actionPanel.append(makeText('p', 'text-xs font-semibold text-[#8527A1]', `${candidate.overlap.length} matching CV skill${candidate.overlap.length === 1 ? '' : 's'}`));
   } else {
-    actionPanel.append(makeText('p', 'text-xs text-[#625B6D]', candidate.isOwn ? 'The role you entered' : 'Recommended by your CV analysis'));
+    actionPanel.append(makeText('p', 'text-xs text-[#625B6D]', 'Recommended by your CV analysis'));
   }
   const select = makeText('button', 'select-path mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-[#8527A1] px-4 py-3 text-sm font-semibold text-white hover:bg-[#6E2186]', 'Select & Build Roadmap');
   select.type = 'button';
@@ -384,7 +381,6 @@ const loadCareerOptions = async () => {
       window.SkillBridgeApi.get('/api/v1/opportunities'),
       window.SkillBridgeApi.get('/api/v1/matching'),
       window.SkillBridgeApi.get(`/api/v1/cvs/${encodeURIComponent(cvId)}/analyses`),
-      window.SkillBridgeApi.get('/api/v1/profiles/me'),
     ]);
     const analysis = results[0].status === 'fulfilled' ? window.SkillBridgeApi.unwrap(results[0].value) : null;
     const gaps = results[1].status === 'fulfilled' ? listFrom(window.SkillBridgeApi.unwrap(results[1].value)) : [];
@@ -392,7 +388,7 @@ const loadCareerOptions = async () => {
     const matches = results[3].status === 'fulfilled' ? listFrom(window.SkillBridgeApi.unwrap(results[3].value)) : [];
     const sourceErrors = results.flatMap((result, index) => (
       result.status === 'rejected'
-        ? [`${['CV analysis', 'skill gaps', 'opportunities', 'job matches', 'career-path history', 'profile'][index]}: ${result.reason?.message || 'request failed'}`]
+        ? [`${['CV analysis', 'skill gaps', 'opportunities', 'job matches', 'career-path history'][index]}: ${result.reason?.message || 'request failed'}`]
         : []
     ));
     if (!matchingRefresh.find((result) => result.name === 'matches')?.ok) {
@@ -416,22 +412,6 @@ const analysisResult = {
     const skills = extractSkills(analysisResult, skillGap);
     const recommendations = extractRoleSuggestions(analysisResult);
 
-    // A role the user typed on the survey or profile is offered as one more
-    // choice. It never limits the AI suggestions above.
-    const remoteProfile = results[5].status === 'fulfilled'
-      ? (window.SkillBridgeApi.unwrap(results[5].value)?.profile || {})
-      : {};
-    let ownRole = typeof remoteProfile.targetJobTitle === 'string' ? remoteProfile.targetJobTitle.trim() : '';
-    if (!ownRole) {
-      try {
-        ownRole = String(JSON.parse(localStorage.getItem('skillbridge_survey') || '{}').data?.targetJobTitle || '').trim();
-      } catch {
-        ownRole = '';
-      }
-    }
-    if (ownRole && !recommendations.some((item) => item.title.toLowerCase() === ownRole.toLowerCase())) {
-      recommendations.push({ title: ownRole, details: {}, match: null, isOwn: true });
-    }
     const matchByOpportunityId = new Map(matches.map((match) => [
       match.opportunityId || match.opportunity?.id,
       match,

@@ -26,6 +26,9 @@ let existingSkillGap = null;
 let currentUpload = null;
 let uploadPromise = null;
 
+// CV IDs whose analysis was already started automatically after upload.
+const autoStartedFor = new Set();
+
 // =====================================================
 // 1. UPLOAD AND ANALYSIS PROGRESS
 // =====================================================
@@ -391,7 +394,15 @@ function showFile(file) {
       setContinueState(true);
 
       uploadStatus.textContent =
-        'CV uploaded and ready for analysis.';
+        'CV uploaded. Finding career paths that fit your CV…';
+
+      // Start the analysis straight away so the user lands on their
+      // recommended career paths. The Continue button stays as the retry
+      // if the analysis fails. A flag stops a second automatic start.
+      if (!autoStartedFor.has(cv.id)) {
+        autoStartedFor.add(cv.id);
+        setTimeout(() => continueButton.click(), 0);
+      }
     })
     .catch((error) => {
       const guidance = {

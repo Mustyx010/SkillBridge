@@ -231,34 +231,12 @@
   document.querySelectorAll('[data-close-criteria]').forEach((button) => button.addEventListener('click', () => close('edit-criteria-dialog')));
   $('#edit-criteria-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const careerGoal = $('#criteria-role').value.trim();
     const min = Number($('#criteria-min-salary').value); const max = Number($('#criteria-max-salary').value);
     if (!min || !max || max <= min) return announce('Check your salary range', 'Maximum salary must be greater than minimum salary.');
-    const form = $('#edit-criteria-form');
-    const submitButton = form.querySelector('[type="submit"]');
-    const stopLoading = window.SkillBridgeApi.setLoading(submitButton, 'Saving preferences…');
-    try {
-      const currentRole = role === 'Not selected yet' ? '' : role;
-      const roleChanged = currentRole.trim().toLowerCase() !== careerGoal.toLowerCase();
-      await window.SkillBridgeApi.put('/api/v1/profiles/me', { careerGoal: careerGoal || null, targetJobTitle: careerGoal || null });
-      role = careerGoal || 'Not selected yet';
-      if (careerGoal) localStorage.setItem('skillbridgeSelectedCareer', careerGoal);
-      else localStorage.removeItem('skillbridgeSelectedCareer');
-      setText('target-role', role);
-      close('edit-criteria-dialog');
-      const savedNote = 'Availability and salary changes were not saved because the documented profile API does not include those fields.';
-      if (!careerGoal) {
-        announce('Target role cleared', `Your saved skill gap and roadmap are unchanged. SkillBridge can suggest career paths from your CV for you to choose from. ${savedNote}`, { label: 'See career paths', href: 'career-paths.html' });
-      } else if (roleChanged) {
-        announce('Career goal saved', `Your target role is now “${careerGoal}”. Your skill gap and roadmap still reflect your last analysis. Run a new analysis to update them. ${savedNote}`, { label: 'Update my roadmap', href: 'cv-upload.html' });
-      } else {
-        announce('Career goal saved', `The career goal synced to your account. ${savedNote}`);
-      }
-    } catch (error) {
-      announce('Preferences could not be saved', error.message);
-    } finally {
-      stopLoading();
-    }
+    // The career path is no longer typed here, and the profile API has no
+    // availability or salary fields, so there is nothing to send.
+    close('edit-criteria-dialog');
+    announce('Preferences not saved', 'Availability and salary preferences are not saved because the profile API does not include those fields. Your career path comes from the path you chose on the career paths page.', { label: 'See career paths', href: 'career-paths.html' });
   });
 
   $('#share-profile-button')?.addEventListener('click', () => announce('Public profile link', 'A public share URL is not available in this local prototype. Your profile details remain in this browser.'));
