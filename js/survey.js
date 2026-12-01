@@ -229,16 +229,6 @@ form.addEventListener("submit", async (e) => {
   // Validate required career information
   // -----------------------------------------------
 
-  if (!data.targetJobTitle?.trim()) {
-    showError(
-      "Enter your target job role before continuing."
-    );
-
-    document.getElementById("targetJobTitle")?.focus();
-
-    return;
-  }
-
   if (!data.industryFocus?.trim()) {
     showError(
       "Enter your preferred industry before continuing."
@@ -317,10 +307,10 @@ form.addEventListener("submit", async (e) => {
     education: education || null,
 
     // Preserve the existing careerGoal field.
-    careerGoal: data.targetJobTitle.trim(),
+    careerGoal: data.targetJobTitle?.trim() || null,
 
     // Career information
-    targetJobTitle: data.targetJobTitle.trim(),
+    targetJobTitle: data.targetJobTitle?.trim() || null,
 
     industryFocus: data.industryFocus.trim(),
 

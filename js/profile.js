@@ -232,21 +232,24 @@
   $('#edit-criteria-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const careerGoal = $('#criteria-role').value.trim();
-    if (!careerGoal) return announce('Check your target role', 'Enter your primary target role.');
     const min = Number($('#criteria-min-salary').value); const max = Number($('#criteria-max-salary').value);
     if (!min || !max || max <= min) return announce('Check your salary range', 'Maximum salary must be greater than minimum salary.');
     const form = $('#edit-criteria-form');
     const submitButton = form.querySelector('[type="submit"]');
     const stopLoading = window.SkillBridgeApi.setLoading(submitButton, 'Saving preferences…');
     try {
-      const roleChanged = role.trim().toLowerCase() !== careerGoal.toLowerCase();
-      await window.SkillBridgeApi.put('/api/v1/profiles/me', { careerGoal, targetJobTitle: careerGoal });
-      role = careerGoal;
-      localStorage.setItem('skillbridgeSelectedCareer', careerGoal);
-      setText('target-role', careerGoal);
+      const currentRole = role === 'Not selected yet' ? '' : role;
+      const roleChanged = currentRole.trim().toLowerCase() !== careerGoal.toLowerCase();
+      await window.SkillBridgeApi.put('/api/v1/profiles/me', { careerGoal: careerGoal || null, targetJobTitle: careerGoal || null });
+      role = careerGoal || 'Not selected yet';
+      if (careerGoal) localStorage.setItem('skillbridgeSelectedCareer', careerGoal);
+      else localStorage.removeItem('skillbridgeSelectedCareer');
+      setText('target-role', role);
       close('edit-criteria-dialog');
       const savedNote = 'Availability and salary changes were not saved because the documented profile API does not include those fields.';
-      if (roleChanged) {
+      if (!careerGoal) {
+        announce('Target role cleared', `Your saved skill gap and roadmap are unchanged. SkillBridge can suggest career paths from your CV for you to choose from. ${savedNote}`, { label: 'See career paths', href: 'career-paths.html' });
+      } else if (roleChanged) {
         announce('Career goal saved', `Your target role is now “${careerGoal}”. Your skill gap and roadmap still reflect your last analysis. Run a new analysis to update them. ${savedNote}`, { label: 'Update my roadmap', href: 'cv-upload.html' });
       } else {
         announce('Career goal saved', `The career goal synced to your account. ${savedNote}`);

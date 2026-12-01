@@ -156,7 +156,7 @@ const addCareerCard = (candidate, index) => {
   const badges = document.createElement('div');
   badges.className = 'flex flex-wrap gap-1.5';
   badges.append(makeText('span', 'rounded-full bg-[#F2E8FA] px-2.5 py-1 text-[10px] font-semibold text-[#8527A1]',
-    isJob ? 'Job listing' : 'AI career suggestion'));
+    isJob ? 'Job listing' : candidate.isOwn ? 'Your own target role' : 'AI career suggestion'));
   description.append(badges, makeText('h2', 'mt-4 text-xl font-bold', candidate.title));
 
   const opportunity = candidate.opportunity;
@@ -191,6 +191,17 @@ const addCareerCard = (candidate, index) => {
     if (typeof rationale === 'string' && rationale.trim()) {
       description.append(makeText('p', 'mt-3 text-sm leading-5 text-[#625B6D]', rationale.trim()));
     }
+    const fitSkills = candidate.details?.key_transferable_skills;
+    if (Array.isArray(fitSkills) && fitSkills.length) {
+      description.append(makeText('p', 'mt-3 text-xs leading-5 text-[#4A4455]', `Skills from your CV that fit: ${fitSkills.slice(0, 6).join(', ')}`));
+    }
+    const growSkills = candidate.details?.primary_gaps;
+    if (Array.isArray(growSkills) && growSkills.length) {
+      description.append(makeText('p', 'mt-1 text-xs leading-5 text-[#625B6D]', `To strengthen: ${growSkills.slice(0, 6).join(', ')}`));
+    }
+    if (candidate.isOwn) {
+      description.append(makeText('p', 'mt-3 text-sm leading-5 text-[#625B6D]', 'This is the role you entered in your profile. Choose it if you want to work towards it.'));
+    }
   }
 
   const actionPanel = document.createElement('div');
@@ -222,7 +233,7 @@ const addCareerCard = (candidate, index) => {
   } else if (candidate.overlap?.length) {
     actionPanel.append(makeText('p', 'text-xs font-semibold text-[#8527A1]', `${candidate.overlap.length} matching CV skill${candidate.overlap.length === 1 ? '' : 's'}`));
   } else {
-    actionPanel.append(makeText('p', 'text-xs text-[#625B6D]', 'Recommended by your CV analysis'));
+    actionPanel.append(makeText('p', 'text-xs text-[#625B6D]', candidate.isOwn ? 'The role you entered' : 'Recommended by your CV analysis'));
   }
   const select = makeText('button', 'select-path mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-[#8527A1] px-4 py-3 text-sm font-semibold text-white hover:bg-[#6E2186]', 'Select & Build Roadmap');
   select.type = 'button';
@@ -232,6 +243,48 @@ const addCareerCard = (candidate, index) => {
   card.append(content);
   careerList.append(card);
 };
+
+// Asks the backend to read the CV and suggest career paths. Used when the
+// user has no career-path review yet (for example an older analysis).
+const addDiscoveryCard = (message) => {
+  const card = document.createElement('article');
+  card.className = 'discover-card rounded-xl bg-white p-6 shadow-[0_1px_3px_rgba(24,20,69,0.08)] sm:p-8';
+  card.append(
+    makeText('h2', 'text-lg font-bold', 'Find career paths that fit your CV'),
+    makeText('p', 'mt-2 text-sm leading-6 text-[#625B6D]', message),
+  );
+  const button = makeText('button', 'discover-paths mt-4 rounded-lg bg-[#8527A1] px-4 py-3 text-sm font-semibold text-white hover:bg-[#6E2186]', 'Find career paths from my CV');
+  button.type = 'button';
+  card.append(button);
+  careerList.append(card);
+};
+
+const runDiscovery = async (button) => {
+  const stopLoading = window.SkillBridgeApi.setLoading(button, 'Reading your CV…');
+  setStatus('Finding career paths that fit your CV…');
+  try {
+    const cvId = localStorage.getItem('skillbridgeUploadedCvId');
+    if (!cvId) throw new Error('Your uploaded CV could not be identified. Return to CV upload and try again.');
+    const { industryFocus, careerStage } = await window.SkillBridgeApi.getSurveyProfile();
+    if (!industryFocus || !careerStage) {
+      throw new Error('Your industry focus and career stage are needed. Complete those questions in the survey (survey.html), then try again.');
+    }
+    window.SkillBridgeApi.unwrap(await window.SkillBridgeApi.post(
+      `/api/v1/cvs/${encodeURIComponent(cvId)}/analyze`,
+      { industryFocus, careerStage, primaryGoal: 'CV Review' },
+    ));
+    await loadCareerOptions();
+  } catch (error) {
+    setStatus(`Could not find career paths: ${error.message}`, true);
+  } finally {
+    stopLoading();
+  }
+};
+
+careerList.addEventListener('click', (event) => {
+  const button = event.target.closest('.discover-paths');
+  if (button) runDiscovery(button);
+});
 
 const applySearch = () => {
   const query = pathSearch.value.trim().toLowerCase();
@@ -330,6 +383,8 @@ const loadCareerOptions = async () => {
       window.SkillBridgeApi.get('/api/v1/skill-gaps'),
       window.SkillBridgeApi.get('/api/v1/opportunities'),
       window.SkillBridgeApi.get('/api/v1/matching'),
+      window.SkillBridgeApi.get(`/api/v1/cvs/${encodeURIComponent(cvId)}/analyses`),
+      window.SkillBridgeApi.get('/api/v1/profiles/me'),
     ]);
     const analysis = results[0].status === 'fulfilled' ? window.SkillBridgeApi.unwrap(results[0].value) : null;
     const gaps = results[1].status === 'fulfilled' ? listFrom(window.SkillBridgeApi.unwrap(results[1].value)) : [];
@@ -337,7 +392,7 @@ const loadCareerOptions = async () => {
     const matches = results[3].status === 'fulfilled' ? listFrom(window.SkillBridgeApi.unwrap(results[3].value)) : [];
     const sourceErrors = results.flatMap((result, index) => (
       result.status === 'rejected'
-        ? [`${['CV analysis', 'skill gaps', 'opportunities', 'job matches'][index]}: ${result.reason?.message || 'request failed'}`]
+        ? [`${['CV analysis', 'skill gaps', 'opportunities', 'job matches', 'career-path history', 'profile'][index]}: ${result.reason?.message || 'request failed'}`]
         : []
     ));
     if (!matchingRefresh.find((result) => result.name === 'matches')?.ok) {
@@ -345,12 +400,38 @@ const loadCareerOptions = async () => {
     }
     const skillGap = gaps.find((gap) => gap.cvId === cvId)
       || gaps.find((gap) => gap.id === localStorage.getItem('skillbridgeSkillGapId'));
+    // The 3-4 career paths come from the latest career-path review, so
+    // they stay available after the user has chosen one.
+    const history = results[4].status === 'fulfilled' ? listFrom(window.SkillBridgeApi.unwrap(results[4].value)) : [];
+    const reviewResult = history.find((item) => (
+      Array.isArray(item?.analysisResult?.matched_career_paths)
+      && item.analysisResult.matched_career_paths.length > 0
+    ))?.analysisResult || {};
+    const needsDiscovery = !(reviewResult.matched_career_paths?.length > 0);
 const analysisResult = {
+  ...reviewResult,
   ...(skillGap?.analysisResult || {}),
   ...(analysis?.analysisResult || {}),
 };
     const skills = extractSkills(analysisResult, skillGap);
     const recommendations = extractRoleSuggestions(analysisResult);
+
+    // A role the user typed on the survey or profile is offered as one more
+    // choice. It never limits the AI suggestions above.
+    const remoteProfile = results[5].status === 'fulfilled'
+      ? (window.SkillBridgeApi.unwrap(results[5].value)?.profile || {})
+      : {};
+    let ownRole = typeof remoteProfile.targetJobTitle === 'string' ? remoteProfile.targetJobTitle.trim() : '';
+    if (!ownRole) {
+      try {
+        ownRole = String(JSON.parse(localStorage.getItem('skillbridge_survey') || '{}').data?.targetJobTitle || '').trim();
+      } catch {
+        ownRole = '';
+      }
+    }
+    if (ownRole && !recommendations.some((item) => item.title.toLowerCase() === ownRole.toLowerCase())) {
+      recommendations.push({ title: ownRole, details: {}, match: null, isOwn: true });
+    }
     const matchByOpportunityId = new Map(matches.map((match) => [
       match.opportunityId || match.opportunity?.id,
       match,
@@ -388,12 +469,18 @@ const analysisResult = {
           ? 'Your CV analysis did not return career recommendations, and no close job matches were found. You can update your survey or upload a revised CV to try again.'
           : `CV analysis could not be loaded: ${results[0].status === 'rejected' ? results[0].reason.message : 'No analysis was returned.'}`,
       ));
+      if (needsDiscovery) {
+        addDiscoveryCard('We will read your CV and suggest career paths that fit it. You then choose the one you want to follow.');
+      }
       setStatus(sourceErrors.length
         ? `Some data could not be loaded: ${sourceErrors.join('; ')}`
         : '');
       return;
     }
 
+    if (needsDiscovery) {
+      addDiscoveryCard('We have not suggested career paths from your CV yet. We will read it and suggest options that fit; you then choose one.');
+    }
     candidates.forEach(addCareerCard);
     const previouslySelected = localStorage.getItem('skillbridgeSelectedCareer');
     if (previouslySelected && localStorage.getItem('skillbridgeSkillGapId')) {

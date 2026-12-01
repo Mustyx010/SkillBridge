@@ -76,7 +76,6 @@ function isAnalysisCurrent(gap, profile) {
   const same = (a, b) =>
     String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
-  if (profile.targetRole && !same(gap.targetJobTitle, profile.targetRole)) return false;
   if (gap.industryFocus && profile.industryFocus && !same(gap.industryFocus, profile.industryFocus)) return false;
   if (gap.careerStage && profile.careerStage && gap.careerStage !== profile.careerStage) return false;
 
@@ -624,9 +623,42 @@ continueButton.addEventListener('click', async (event) => {
     stopChecking();
   }
 
-  // Do not generate another analysis while the saved one still matches
-  // the user's current role, industry and career stage.
-  if (existingSkillGap && isAnalysisCurrent(existingSkillGap, profile)) {
+  // Career paths are suggested from the CV, so no target role is needed.
+  // Reuse a saved career-path review while it still matches the user's
+  // industry and career stage.
+  let latestReview = null;
+
+  try {
+    const history = window.SkillBridgeApi.unwrap(
+      await window.SkillBridgeApi.get(
+        `/api/v1/cvs/${encodeURIComponent(uploadedCvId)}/analyses`,
+      ),
+    );
+
+    const items = Array.isArray(history) ? history : history?.items || [];
+
+    latestReview =
+      items.find(
+        (item) =>
+          Array.isArray(item?.analysisResult?.matched_career_paths) &&
+          item.analysisResult.matched_career_paths.length > 0,
+      ) || null;
+  } catch (historyError) {
+    console.error('Could not read earlier career-path reviews:', historyError);
+  }
+
+  const sameText = (a, b) =>
+    String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+  const reviewIsCurrent =
+    latestReview &&
+    sameText(latestReview.industryFocus, profile.industryFocus) &&
+    (!latestReview.careerStage || latestReview.careerStage === profile.careerStage);
+
+  if (
+    reviewIsCurrent ||
+    (existingSkillGap && isAnalysisCurrent(existingSkillGap, profile))
+  ) {
     window.SkillBridgeApi.setLoading(
       continueButton,
       'Opening career paths…',
@@ -636,21 +668,17 @@ continueButton.addEventListener('click', async (event) => {
     return;
   }
 
-  const targetJobTitle = profile.targetRole;
+  // The first analysis only discovers career paths from the CV. The skill
+  // gap and roadmap are created after the user chooses a path.
   const industryFocus = profile.industryFocus;
-  const primaryGoal = profile.primaryGoal;
   const careerStage = profile.careerStage;
+  const primaryGoal = 'CV Review';
 
   // Validate the survey information before calling
   // the backend analysis endpoint.
-  if (
-    !targetJobTitle ||
-    !industryFocus ||
-    !primaryGoal ||
-    !careerStage
-  ) {
+  if (!industryFocus || !careerStage) {
     uploadError.textContent =
-      'Complete your target job title, industry focus, primary goal, and career stage in the profile survey before analyzing your CV.';
+      'Complete your industry focus and career stage in the profile survey before analyzing your CV.';
 
     uploadError.classList.remove('hidden');
     return;
@@ -676,7 +704,6 @@ continueButton.addEventListener('click', async (event) => {
     const response = await window.SkillBridgeApi.post(
       `/api/v1/cvs/${encodeURIComponent(uploadedCvId)}/analyze`,
       {
-        targetJobTitle,
         industryFocus,
         careerStage,
         primaryGoal,
@@ -697,14 +724,7 @@ continueButton.addEventListener('click', async (event) => {
 
     if (!analysis?.skillGapId) {
       // A CV Review has no skill gap by design: it only suggests careers.
-      if (primaryGoal !== 'CV Review') {
-        throw new Error(
-          'The API response did not include a skill-gap analysis ID.',
-        );
-      }
-
       localStorage.setItem('skillbridgeUploadedCvId', uploadedCvId);
-      localStorage.setItem('skillbridgeSelectedCareer', targetJobTitle);
 
       setAnalysisProgress(100, 'CV review complete');
 
@@ -728,13 +748,13 @@ continueButton.addEventListener('click', async (event) => {
 
     localStorage.setItem(
       'skillbridgeSelectedCareer',
-      targetJobTitle,
+      analysis.targetJobTitle,
     );
 
     // Make the analysis available to other frontend pages.
     window.SkillBridgeApi.setAnalysisContext({
       skillGapId: analysis.skillGapId,
-      careerGoal: targetJobTitle,
+      careerGoal: analysis.targetJobTitle,
     });
 
     existingSkillGap = analysis.skillGap || {
@@ -753,7 +773,7 @@ continueButton.addEventListener('click', async (event) => {
       const artifactResults =
         await window.SkillBridgeApi.refreshAnalysisArtifacts({
           skillGapId: analysis.skillGapId,
-          careerGoal: targetJobTitle,
+          careerGoal: analysis.targetJobTitle,
           includeRoadmap: true,
         });
 
