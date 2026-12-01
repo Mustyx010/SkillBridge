@@ -133,6 +133,32 @@ const getWorkMode = (opportunity) => {
   return 'all';
 };
 
+// Readable names for the stored type values.
+const typeLabel = (type) => {
+  const labels = {
+    job: 'Job',
+    internship: 'Internship',
+    graduate_program: 'Graduate programme',
+    fellowship: 'Fellowship',
+    freelance: 'Freelance',
+    apprenticeship: 'Apprenticeship',
+    volunteer: 'Volunteer',
+    project: 'Project',
+  };
+
+  return labels[type] || type;
+};
+
+// Shown only when the listing itself says who it is open to.
+const eligibilityLabel = (eligibility) => {
+  const labels = {
+    fresh_graduate: 'Open to fresh graduates',
+    nysc: 'Open to NYSC corps members',
+  };
+
+  return labels[eligibility] || '';
+};
+
 const workModeLabel = (workMode) => {
   const labels = {
     remote: 'Remote',
@@ -325,6 +351,10 @@ const matchViewToggle = document.getElementById(
 // By default only close matches are listed when there are any.
 // The person can switch to every listing.
 let showAllListings = false;
+
+// When on, only listings that say they are open to fresh graduates or
+// NYSC corps members are shown. Off by default, so nothing is hidden.
+let graduatesOnly = false;
 let closeMatchCount = 0;
 
 // The user's career goal, once known. Used to explain an empty close view.
@@ -703,9 +733,11 @@ const updateVisibleCount = () => {
     setDetailVisible(false);
 
     if (cards.length && emptyState) {
-      emptyState.textContent = closeViewActive()
-        ? 'No close matches fit those filters. Choose "Show all" to search every listing.'
-        : 'No roles match those filters. Try another search or location.';
+      emptyState.textContent = graduatesOnly
+        ? 'No listing here says it is open to fresh graduates or NYSC corps members. Turn off "Graduates & NYSC" to see every listing.'
+        : closeViewActive()
+          ? 'No close matches fit those filters. Choose "Show all" to search every listing.'
+          : 'No roles match those filters. Try another search or location.';
     }
   } else if (!selectedCard || selectedCard.hidden) {
     selectCard(visible[0]);
@@ -747,8 +779,14 @@ function filterOpportunityCards() {
       !closeViewActive() ||
       card.dataset.relevant === 'true';
 
+    const matchesEligibility =
+      !graduatesOnly || Boolean(card.dataset.eligibility);
+
     card.hidden = !(
-      matchesQuery && matchesLocation && matchesView
+      matchesQuery &&
+      matchesLocation &&
+      matchesView &&
+      matchesEligibility
     );
   });
 
@@ -836,6 +874,21 @@ document
       locationFilter?.dispatchEvent(
         new Event('change', { bubbles: true })
       );
+    });
+  });
+
+document
+  .querySelectorAll('[data-eligibility-chip]')
+  .forEach((button) => {
+    button.addEventListener('click', () => {
+      graduatesOnly = !graduatesOnly;
+
+      button.setAttribute('aria-pressed', String(graduatesOnly));
+      button.classList.toggle('bg-[#BF39E8]', graduatesOnly);
+      button.classList.toggle('text-white', graduatesOnly);
+      button.classList.toggle('bg-[#F5F0FD]', !graduatesOnly);
+
+      filterOpportunityCards();
     });
   });
 
@@ -1191,8 +1244,19 @@ const renderApiOpportunities = (opportunities) => {
       .filter(Boolean)
       .join(' • ');
 
+    const typeText = typeLabel(opportunityType);
+
+    const eligibilityValue = String(
+      getField(opportunity, 'eligibility') || ''
+    );
+
+    const eligibilityText = eligibilityLabel(eligibilityValue);
+
+    card.dataset.eligibility = eligibilityText ? eligibilityValue : '';
     card.dataset.sector = category;
-    card.dataset.team = opportunityType;
+    card.dataset.team = [typeText, eligibilityText]
+      .filter(Boolean)
+      .join(' • ');
     card.dataset.close = closingText(deadline);
     card.dataset.opportunityId = opportunityId;
     card.dataset.applicationUrl = applicationUrl;
@@ -1229,7 +1293,8 @@ const renderApiOpportunities = (opportunities) => {
     meta.textContent = [
       card.dataset.work,
       category,
-      opportunityType,
+      typeText,
+      eligibilityText,
     ]
       .filter(Boolean)
       .join(' • ');
