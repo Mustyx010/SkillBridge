@@ -348,9 +348,13 @@ const matchViewToggle = document.getElementById(
   'match-view-toggle'
 );
 
-// By default only close matches are listed when there are any.
+// By default only the best matches are listed: every close match, and
+// always at least the 3 highest-scoring listings, whatever their score.
 // The person can switch to every listing.
 let showAllListings = false;
+
+// Listings always shown in the best-match view, even with a low score.
+const MIN_BEST_LISTINGS = 3;
 
 // When on, only listings that say they are open to fresh graduates or
 // NYSC corps members are shown. Off by default, so nothing is hidden.
@@ -360,8 +364,53 @@ let closeMatchCount = 0;
 // The user's career goal, once known. Used to explain an empty close view.
 let goalTitle = '';
 
+// Cards in the best-match view, and whether any card has a score.
+let bestViewCards = new Set();
+let anyScored = false;
+
+const cardScore = (card) => {
+  const value = Number(card.dataset.fit);
+
+  return card.dataset.fit === '—' || Number.isNaN(value)
+    ? null
+    : value;
+};
+
+// Close matches, topped up with the highest-scoring other listings
+// until at least MIN_BEST_LISTINGS are shown. With no scores at all
+// (no CV analysis yet) nothing can be ranked, so nothing is hidden.
+const computeBestView = () => {
+  anyScored = cards.some((card) => cardScore(card) !== null);
+
+  if (!anyScored) {
+    bestViewCards = new Set(cards);
+    return;
+  }
+
+  const chosen = new Set(
+    cards.filter((card) => card.dataset.relevant === 'true')
+  );
+
+  if (chosen.size < MIN_BEST_LISTINGS) {
+    cards
+      .filter((card) => !chosen.has(card))
+      .map((card, index) => ({ card, index }))
+      .sort(
+        (a, b) =>
+          (cardScore(b.card) ?? -1) - (cardScore(a.card) ?? -1) ||
+          a.index - b.index
+      )
+      .slice(0, MIN_BEST_LISTINGS - chosen.size)
+      .forEach(({ card }) => chosen.add(card));
+  }
+
+  bestViewCards = chosen;
+};
+
 const closeViewActive = () =>
-  closeMatchCount > 0 && !showAllListings;
+  bestViewCards.size > 0 &&
+  bestViewCards.size < cards.length &&
+  !showAllListings;
 
 const updateMatchViewControls = () => {
   if (!matchViewRow || !matchViewLabel || !matchViewToggle) {
@@ -369,28 +418,19 @@ const updateMatchViewControls = () => {
   }
 
   const total = cards.length;
+  const shown = bestViewCards.size;
 
   matchViewRow.classList.toggle('hidden', total === 0);
 
-  if (closeMatchCount === 0) {
-    // Cards carry data-goal only when the server says whether the title
-    // fits the goal. Without that, keep the plain message.
-    const goalKnown = cards.some((card) => card.dataset.goal);
-    const goalCount = cards.filter(
-      (card) => card.dataset.goal === 'true'
-    ).length;
+  if (!anyScored) {
+    matchViewLabel.textContent =
+      `No match scores yet. Showing all ${total} listings.`;
+    matchViewToggle.hidden = true;
+    return;
+  }
 
-    if (goalTitle && goalKnown && goalCount === 0) {
-      matchViewLabel.textContent =
-        `No listings with a title like "${goalTitle}" right now. Showing all ${total} listings, ordered by the skills you share. Try the search buttons below.`;
-    } else if (goalTitle && goalCount > 0) {
-      matchViewLabel.textContent =
-        `No close matches yet, but ${goalCount} ${goalCount === 1 ? 'listing fits' : 'listings fit'} "${goalTitle}". Showing all ${total} listings.`;
-    } else {
-      matchViewLabel.textContent =
-        `No close matches yet. Showing all ${total} listings.`;
-    }
-
+  if (shown >= total) {
+    matchViewLabel.textContent = `Showing all ${total} listings`;
     matchViewToggle.hidden = true;
     return;
   }
@@ -401,13 +441,31 @@ const updateMatchViewControls = () => {
     matchViewLabel.textContent =
       `Showing all ${total} listings`;
     matchViewToggle.textContent =
-      `Show close matches only (${closeMatchCount})`;
+      `Show best matches only (${shown})`;
+    return;
+  }
+
+  if (closeMatchCount === 0) {
+    // Cards carry data-goal only when the server says whether the title
+    // fits the goal. Without that, keep the plain message.
+    const goalKnown = cards.some((card) => card.dataset.goal);
+    const goalCount = cards.filter(
+      (card) => card.dataset.goal === 'true'
+    ).length;
+
+    matchViewLabel.textContent =
+      goalTitle && goalKnown && goalCount === 0
+        ? `No listings with a title like "${goalTitle}" right now. Showing the ${shown} best-scoring listings of ${total}.`
+        : `No close matches yet. Showing the ${shown} best-scoring listings of ${total}.`;
+  } else if (shown > closeMatchCount) {
+    matchViewLabel.textContent =
+      `Showing ${closeMatchCount} close ${closeMatchCount === 1 ? 'match' : 'matches'} plus the best-scoring listings (${shown} of ${total})`;
   } else {
     matchViewLabel.textContent =
       `Showing ${closeMatchCount} close ${closeMatchCount === 1 ? 'match' : 'matches'} of ${total} listings`;
-    matchViewToggle.textContent =
-      `Show all ${total} listings`;
   }
+
+  matchViewToggle.textContent = `Show all ${total} listings`;
 };
 
 const status = document.getElementById(
@@ -736,7 +794,7 @@ const updateVisibleCount = () => {
       emptyState.textContent = graduatesOnly
         ? 'No listing here says it is open to fresh graduates or NYSC corps members. Turn off "Graduates & NYSC" to see every listing.'
         : closeViewActive()
-          ? 'No close matches fit those filters. Choose "Show all" to search every listing.'
+          ? 'No best matches fit those filters. Choose "Show all" to search every listing.'
           : 'No roles match those filters. Try another search or location.';
     }
   } else if (!selectedCard || selectedCard.hidden) {
@@ -777,7 +835,7 @@ function filterOpportunityCards() {
 
     const matchesView =
       !closeViewActive() ||
-      card.dataset.relevant === 'true';
+      bestViewCards.has(card);
 
     const matchesEligibility =
       !graduatesOnly || Boolean(card.dataset.eligibility);
@@ -1336,6 +1394,7 @@ const renderApiOpportunities = (opportunities) => {
     (card) => card.dataset.relevant === 'true'
   ).length;
 
+  computeBestView();
   updateMatchViewControls();
 
   selectedCard = cards[0] || null;
